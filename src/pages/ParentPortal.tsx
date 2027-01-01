@@ -1,5 +1,5 @@
 import React, { useState, FormEvent } from "react";
-import { User, Lock, PieChart, Calendar, CreditCard, BookOpen, LogOut, AlertCircle } from "lucide-react";
+import { User, Lock, Calendar, CreditCard, BookOpen, LogOut, Loader2 } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import { toast } from "sonner";
 
@@ -8,46 +8,87 @@ export default function ParentPortal() {
   const [studentId, setStudentId] = useState("");
   const [phone, setPhone] = useState("");
   const [student, setStudent] = useState<any>(null);
+  const [recentHomework, setRecentHomework] = useState<any[]>([]);
+  const [attendanceRate, setAttendanceRate] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const loadChildExtras = async (s: any) => {
+    try {
+      const [hwResp, attResp] = await Promise.all([
+        s.course_id
+          ? supabase
+              .from("homework")
+              .select("id, title, due_date")
+              .eq("course_id", s.course_id)
+              .order("created_at", { ascending: false })
+              .limit(3)
+          : Promise.resolve({ data: [] }),
+        supabase
+          .from("attendance")
+          .select("status")
+          .eq("student_id", s.student_id),
+      ]);
+
+      setRecentHomework(hwResp.data || []);
+      const records = attResp.data || [];
+      if (records.length > 0) {
+        const present = records.filter(
+          (r: any) => r.status === "present" || r.status === "Present"
+        ).length;
+        setAttendanceRate(Math.round((present / records.length) * 100));
+      } else {
+        setAttendanceRate(null);
+      }
+    } catch {
+      // Non-fatal
+    }
+  };
 
   React.useEffect(() => {
     const checkSession = async () => {
-      const sessionStr = localStorage.getItem('studentSession');
-      if (sessionStr) {
+      const sessionStr = localStorage.getItem("studentSession");
+      if (!sessionStr) return;
+      try {
         const session = JSON.parse(sessionStr);
-        if (session.role === 'parent') {
+        if (session.role === "parent") {
           const { data, error } = await supabase
             .from("students")
             .select("*")
             .eq("student_id", session.studentId)
             .single();
-          
+
           if (!error && data) {
             setStudent(data);
             setIsLoggedIn(true);
+            loadChildExtras(data);
           }
         }
+      } catch {
+        // ignore invalid session json
       }
     };
     checkSession();
   }, []);
 
   const handleLogout = () => {
-    localStorage.removeItem('studentSession');
+    localStorage.removeItem("studentSession");
     setIsLoggedIn(false);
     setStudent(null);
+    setRecentHomework([]);
+    setAttendanceRate(null);
+    toast.success("Logged out from Parent Portal");
   };
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    
+
     try {
       const { data, error } = await supabase
         .from("students")
         .select("*")
-        .eq("student_id", studentId)
-        .eq("mobile", phone)
+        .eq("student_id", studentId.trim())
+        .eq("mobile", phone.trim())
         .single();
 
       if (error || !data) {
@@ -55,9 +96,10 @@ export default function ParentPortal() {
       } else {
         setStudent(data);
         setIsLoggedIn(true);
+        loadChildExtras(data);
         toast.success("Welcome to Parent Portal");
       }
-    } catch (err) {
+    } catch {
       toast.error("An error occurred during login");
     } finally {
       setLoading(false);
@@ -66,53 +108,52 @@ export default function ParentPortal() {
 
   if (!isLoggedIn) {
     return (
-      <div className="max-w-md mx-auto mt-10 bg-white p-8 rounded-2xl border border-gray-200 shadow-xl">
-        <div className="text-center mb-8">
-          <div className="h-16 w-16 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-4">
-            <User className="h-8 w-8" />
+      <div className="max-w-md mx-auto mt-8 bg-white rounded-2xl border border-[var(--border)] overflow-hidden">
+        <div className="bg-gradient-to-r from-[#0e4a2b] to-[#177041] text-white p-7 text-center">
+          <div className="h-12 w-12 bg-white/15 border border-white/20 text-white rounded-xl flex items-center justify-center mx-auto mb-3">
+            <User className="h-6 w-6" />
           </div>
-          <h2 className="text-2xl font-bold text-gray-900">Parent Portal</h2>
-          <p className="text-sm text-gray-500 mt-2">Log in to view your child's progress</p>
+          <h2 className="text-xl font-display font-bold">Parent Portal</h2>
+          <p className="text-xs text-emerald-100/90 mt-1">
+            Sign in with your child's ID and registered mobile number.
+          </p>
         </div>
 
-        <form onSubmit={handleLogin} className="space-y-5">
+        <form onSubmit={handleLogin} className="p-7 space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Student ID</label>
+            <label className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
+              Student ID
+            </label>
             <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <User className="h-4 w-4 text-gray-400" />
-              </div>
-              <input 
-                type="text" 
+              <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-light)]" />
+              <input
+                type="text"
                 required
                 value={studentId}
-                onChange={e => setStudentId(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" 
-                placeholder="e.g. 2026001" 
+                onChange={(e) => setStudentId(e.target.value)}
+                className="input-premium pl-10 tabular-nums"
+                placeholder="e.g. 2026001"
               />
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Registered Mobile Number</label>
+            <label className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
+              Registered Mobile Number
+            </label>
             <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <Lock className="h-4 w-4 text-gray-400" />
-              </div>
-              <input 
-                type="tel" 
+              <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-light)]" />
+              <input
+                type="tel"
                 required
                 value={phone}
-                onChange={e => setPhone(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" 
-                placeholder="e.g. 01711000000" 
+                onChange={(e) => setPhone(e.target.value)}
+                className="input-premium pl-10 tabular-nums"
+                placeholder="e.g. 01711000000"
               />
             </div>
           </div>
-          <button 
-            type="submit"
-            disabled={loading}
-            className="w-full bg-indigo-600 text-white px-4 py-2.5 rounded-lg font-medium hover:bg-indigo-700 transition-colors disabled:opacity-70"
-          >
+          <button type="submit" disabled={loading} className="btn-primary w-full mt-2">
+            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             {loading ? "Verifying..." : "Access Portal"}
           </button>
         </form>
@@ -120,85 +161,125 @@ export default function ParentPortal() {
     );
   }
 
+  const totalFee = Number(student.fee) || 0;
+  const totalPaid = Number(student.paid_amount) || 0;
+  const currentDue =
+    typeof student.due_amount === "number"
+      ? student.due_amount
+      : Math.max(0, totalFee - totalPaid);
+
   return (
-    <div className="max-w-5xl mx-auto pb-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8 bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+    <div className="max-w-5xl mx-auto space-y-6 pb-8">
+      {/* Forest Green Header Card */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-[#0e4a2b] to-[#197545] text-white p-6 rounded-2xl">
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-600">
-            <User className="h-8 w-8" />
+          <div className="w-14 h-14 rounded-xl bg-white text-[#0e4a2b] flex items-center justify-center font-display font-bold text-xl shrink-0">
+            {student.name?.[0]?.toUpperCase() || "S"}
           </div>
           <div>
-            <h2 className="text-xl font-bold text-gray-900">{student.name}</h2>
-            <p className="text-sm text-gray-500">ID: {student.student_id} • {student.course}</p>
+            <h2 className="text-lg font-display font-bold">{student.name}</h2>
+            <p className="text-xs text-emerald-100/90 tabular-nums mt-0.5">
+              ID {student.student_id} · {student.course || "Course"} · Batch {student.batch || "—"}
+            </p>
           </div>
         </div>
-        <button 
-          onClick={() => setIsLoggedIn(false)}
-          className="flex items-center gap-2 text-gray-500 hover:text-gray-900 transition-colors"
+        <button
+          onClick={handleLogout}
+          className="px-4 py-2 bg-white/15 hover:bg-white/25 border border-white/25 text-white text-sm font-medium rounded-xl transition-colors flex items-center gap-2 cursor-pointer"
         >
           <LogOut className="h-4 w-4" />
-          Logout
+          Sign Out
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      {/* Info Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {/* Attendance */}
-        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+        <div className="bg-white p-6 rounded-2xl border border-[var(--border)] border-t-[3px] border-t-primary">
           <div className="flex items-center gap-3 mb-4">
-            <div className="h-10 w-10 bg-emerald-100 text-emerald-600 rounded-lg flex items-center justify-center">
-              <Calendar className="h-5 w-5" />
+            <div className="h-9 w-9 bg-primary text-white rounded-lg flex items-center justify-center">
+              <Calendar className="h-4 w-4" />
             </div>
-            <h3 className="text-lg font-semibold text-gray-900">Attendance</h3>
+            <h3 className="text-sm font-semibold text-[#0e4a2b]">Attendance</h3>
           </div>
-          <div className="flex items-end gap-2 mb-2">
-            <span className="text-4xl font-bold text-gray-900">92%</span>
-            <span className="text-sm text-gray-500 mb-1">Present</span>
+          <div className="flex items-end gap-2 mb-3">
+            <span className="text-3xl font-display font-bold text-[#0e4a2b] tabular-nums">
+              {attendanceRate !== null ? `${attendanceRate}%` : "—"}
+            </span>
+            <span className="text-xs text-[var(--text-muted)] mb-1">
+              {attendanceRate !== null ? "Present" : "No records yet"}
+            </span>
           </div>
-          <div className="w-full bg-gray-100 rounded-full h-2.5">
-            <div className="bg-emerald-500 h-2.5 rounded-full" style={{ width: '92%' }}></div>
+          <div className="w-full bg-[#dff0e5] rounded-full h-2.5 overflow-hidden">
+            <div
+              className="bg-primary h-2.5 rounded-full transition-all"
+              style={{ width: `${attendanceRate ?? 0}%` }}
+            />
           </div>
-          <p className="text-xs text-gray-500 mt-3">Batch: {student.batch}</p>
+          <p className="text-xs text-[var(--text-light)] mt-3">Batch: {student.batch || "—"}</p>
         </div>
 
         {/* Fees */}
-        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+        <div className="bg-white p-6 rounded-2xl border border-[var(--border)] border-t-[3px] border-t-primary">
           <div className="flex items-center gap-3 mb-4">
-            <div className="h-10 w-10 bg-rose-100 text-rose-600 rounded-lg flex items-center justify-center">
-              <CreditCard className="h-5 w-5" />
+            <div className="h-9 w-9 bg-primary text-white rounded-lg flex items-center justify-center">
+              <CreditCard className="h-4 w-4" />
             </div>
-            <h3 className="text-lg font-semibold text-gray-900">Fees & Dues</h3>
+            <h3 className="text-sm font-semibold text-[#0e4a2b]">Fees & Dues</h3>
           </div>
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Total Course Fee:</span>
-              <span className="font-medium text-gray-900">৳{student.fee}</span>
+              <span className="text-[var(--text-muted)]">Total Course Fee</span>
+              <span className="font-medium text-[var(--text-main)] tabular-nums">
+                ৳{totalFee.toLocaleString()}
+              </span>
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Total Paid:</span>
-              <span className="font-medium text-emerald-600">৳{student.paid_amount || 0}</span>
+              <span className="text-[var(--text-muted)]">Total Paid</span>
+              <span className="font-semibold text-primary tabular-nums">
+                ৳{totalPaid.toLocaleString()}
+              </span>
             </div>
-            <div className="flex justify-between text-sm pt-2 border-t border-gray-100">
-              <span className="font-medium text-gray-900">Current Due:</span>
-              <span className="font-bold text-rose-600">৳{student.due_amount || (student.fee - (student.paid_amount || 0))}</span>
+            <div className="flex justify-between text-sm pt-2.5 border-t border-[var(--border)]">
+              <span className="font-medium text-[var(--text-main)]">Current Due</span>
+              <span
+                className={`font-bold tabular-nums ${
+                  currentDue > 0 ? "text-rose-600" : "text-primary"
+                }`}
+              >
+                ৳{currentDue.toLocaleString()}
+              </span>
             </div>
           </div>
         </div>
 
         {/* Homework */}
-        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+        <div className="bg-white p-6 rounded-2xl border border-[var(--border)] border-t-[3px] border-t-primary">
           <div className="flex items-center gap-3 mb-4">
-            <div className="h-10 w-10 bg-blue-100 text-blue-600 rounded-lg flex items-center justify-center">
-              <BookOpen className="h-5 w-5" />
+            <div className="h-9 w-9 bg-primary text-white rounded-lg flex items-center justify-center">
+              <BookOpen className="h-4 w-4" />
             </div>
-            <h3 className="text-lg font-semibold text-gray-900">Recent Homework</h3>
+            <h3 className="text-sm font-semibold text-[#0e4a2b]">Recent Homework</h3>
           </div>
-          <div className="space-y-3">
-            <div className="p-3 bg-gray-50 rounded-lg border border-gray-100">
-              <h4 className="text-sm font-medium text-gray-900">Vocabulary Practice Set 1</h4>
-              <p className="text-xs text-gray-500 mt-1">Status: Checked</p>
-              <span className="inline-block mt-2 text-[10px] font-medium bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">Completed</span>
+          {recentHomework.length === 0 ? (
+            <p className="text-sm text-[var(--text-muted)] py-4">No recent homework posted.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {recentHomework.map((hw) => (
+                <div
+                  key={hw.id}
+                  className="p-3 bg-[var(--bg-main)] rounded-xl border border-[var(--border)]"
+                >
+                  <p className="text-sm font-medium text-[var(--text-main)]">{hw.title}</p>
+                  {hw.due_date && (
+                    <p className="text-xs text-[var(--text-light)] tabular-nums mt-0.5">
+                      Due {hw.due_date}
+                    </p>
+                  )}
+                </div>
+              ))}
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>

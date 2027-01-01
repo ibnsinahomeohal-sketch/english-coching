@@ -30,38 +30,17 @@ import Lightbox from "yet-another-react-lightbox";
 import "yet-another-react-lightbox/styles.css";
 import { supabase, isPlaceholder } from "../lib/supabaseClient";
 import { uploadImageToSupabase } from "../lib/storage";
+import {
+  DEFAULT_APP_SETTINGS,
+  DEFAULT_TEACHER_AVATAR,
+  AppSettingsData,
+  mergeAppSettings,
+} from "../lib/portfolioDefaults";
 import { toast } from "sonner";
 
 export default function Portfolio() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [settings, setSettings] = useState({
-    instituteName: "LIFE ENGLISH CARE",
-    logo: "",
-    teacherPhoto: "",
-    phone: "01707-581180",
-    email: "basicenglishtherapy@gmail.com",
-    address: "ছাতারপাইয়া পশ্চিম বাজার, নুর জাহান কমপ্লেক্স, ওয়ান ব্যাংকের নিচ তলা, সেনবাগ, নোয়াখালী",
-    portfolioContent: {
-      heroTitle: "Unlock Your Potential with English Mastery",
-      heroSubtitle: "Join the most trusted English coaching center in the region. We provide quality education with modern techniques.",
-      heroImage: "https://images.unsplash.com/photo-1523240715639-9a6710541190?auto=format&fit=crop&q=80&w=1920",
-      heroBackgroundSize: "cover",
-      aboutTitle: "Why Choose Us?",
-      aboutText: "We believe in practical learning. Our courses are designed to help you speak English fluently and confidently in real-world situations.",
-      aboutImages: [] as string[],
-      stats: {
-        students: "1000+",
-        teachers: "20+",
-        courses: "10+",
-        successRate: "98%"
-      },
-      features: [
-        { title: "Expert Teachers", desc: "Learn from highly qualified and experienced instructors." },
-        { title: "Modern Facilities", desc: "Smart classrooms with audio-visual learning aids." },
-        { title: "Flexible Batches", desc: "Morning, afternoon, and evening batches available." }
-      ]
-    }
-  });
+  const [settings, setSettings] = useState<AppSettingsData>(DEFAULT_APP_SETTINGS);
 
   const [isInitialLoading, setIsInitialLoading] = useState(false);
 
@@ -175,26 +154,9 @@ export default function Portfolio() {
         if (error) throw error;
         
         if (data && data.settings_data) {
-          const fetched = { ...data.settings_data };
-          let needsUpdate = false;
-          if (!fetched.instituteName || fetched.instituteName === "BASIC ENGLISH THERAPY") {
-            fetched.instituteName = "LIFE ENGLISH CARE";
-            needsUpdate = true;
-          }
-          let finalSettingsValue: any = null;
-          setSettings(prev => {
-            const merged = {
-              ...prev,
-              ...fetched,
-              portfolioContent: {
-                ...(prev?.portfolioContent || {}),
-                ...(fetched?.portfolioContent || {}),
-                aboutImages: fetched?.portfolioContent?.aboutImages || prev?.portfolioContent?.aboutImages || []
-              }
-            };
-            finalSettingsValue = merged;
-            return merged;
-          });
+          const needsUpdate = !data.settings_data.instituteName || data.settings_data.instituteName === "BASIC ENGLISH THERAPY";
+          const finalSettingsValue = mergeAppSettings(data.settings_data);
+          setSettings(finalSettingsValue);
 
           if (needsUpdate && finalSettingsValue) {
             try {
@@ -324,19 +286,24 @@ export default function Portfolio() {
   return (
     <div className="min-h-screen bg-[var(--bg-main)] font-sans text-slate-900 pt-[146px] md:pt-[130px]">
       {/* Government Approval Banner */}
-      <div className="fixed top-0 left-0 right-0 bg-[#004d40] text-white py-3 px-4 text-center border-b-2 border-[#ffc107]/30 z-[60] shadow-xl">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-center gap-2 md:gap-8 text-[11px] md:text-[14px] font-extrabold tracking-wide">
+      <div className="fixed top-0 left-0 right-0 bg-[#0c3d23] text-white py-3 px-4 text-center border-b border-[#f5a623]/30 z-[60]">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-center gap-2 md:gap-8 text-[11px] md:text-[14px] font-bold tracking-wide">
           <div className="flex items-center gap-3">
-            <span className="bg-red-600 text-white px-2 py-0.5 rounded shadow-sm text-[10px] animate-pulse uppercase">Govt. Approved</span>
-            <span className="text-white drop-shadow-sm">গণপ্রজাতন্ত্রী বাংলাদেশ সরকারের কারিগরি শিক্ষা বোর্ড কর্তৃক অনুমোদিত</span>
+            <span className="bg-red-600 text-white px-2 py-0.5 rounded text-[10px] uppercase">
+              {settings.portfolioContent.govtBadgeText || "Govt. Approved"}
+            </span>
+            <span className="text-white">{settings.portfolioContent.govtBannerText}</span>
           </div>
-          <div className="flex items-center gap-4 text-[#ffc107]">
-            <span className="bg-white/10 px-3 py-0.5 rounded-full">Reg. No: 165451</span>
-            <span className="bg-white/10 px-3 py-0.5 rounded-full">Institute Code: 76148</span>
+          <div className="flex items-center gap-4 text-[#f5a623] tabular-nums">
+            <span>Reg. No: {settings.portfolioContent.regNo}</span>
+            <span>·</span>
+            <span>Institute Code: {settings.portfolioContent.instituteCode}</span>
           </div>
-          <div className="hidden xl:block italic text-emerald-300 text-[12px] border-l border-white/20 pl-4">
-            "কারিগরি শিক্ষা নেব, বেকার মুক্ত বাংলাদেশ গড়ব"
-          </div>
+          {settings.portfolioContent.govtSlogan && (
+            <div className="hidden xl:block italic text-emerald-200 text-[12px] border-l border-white/20 pl-4">
+              "{settings.portfolioContent.govtSlogan}"
+            </div>
+          )}
         </div>
       </div>
 
@@ -400,10 +367,14 @@ export default function Portfolio() {
       </nav>
 
       {/* Notice Bar */}
-      <div className="mt-[62px] notice-bar">
-        <span className="notice-badge">সুখবর!</span>
-        সুখবর সুখবর সুখবর স্পোকেন ইংলিশ এর চতুর্থ ব্যাচ এর ক্লাস আগামী <strong>২৮-০৩-২০২৬</strong> ইং তারিখে অনুষ্ঠিত হবে।
-      </div>
+      {settings.portfolioContent.noticeText && (
+        <div className="mt-[62px] notice-bar">
+          {settings.portfolioContent.noticeBadge && (
+            <span className="notice-badge">{settings.portfolioContent.noticeBadge}</span>
+          )}
+          {settings.portfolioContent.noticeText}
+        </div>
+      )}
 
       {/* Hero Section */}
       <section id="home" className="hero-pattern pt-[70px] pb-[80px] px-6 text-center" style={{ backgroundImage: settings?.portfolioContent?.heroImage ? `linear-gradient(rgba(15, 66, 35, 0.8), rgba(15, 66, 35, 0.8)), url(${settings?.portfolioContent?.heroImage})` : undefined, backgroundSize: settings?.portfolioContent?.heroBackgroundSize || 'cover', backgroundPosition: 'center' }}>
@@ -419,57 +390,76 @@ export default function Portfolio() {
               );
             })()}
           </h1>
-          <p className="text-[1.2rem] text-white/90 mb-10">ইংলিশে দুর্বলদের জন্য — আমরা আপনাকে শেখাবোই ইনশাআল্লাহ</p>
+          <p className="text-[1.15rem] text-white/90 mb-10">{settings.portfolioContent.heroSubtitle}</p>
           
-          <div className="w-[140px] h-[140px] rounded-full border-4 border-[#f5a625] overflow-hidden mx-auto mb-4 shadow-[0_8px_32px_rgba(0,0,0,0.3)]">
+          <div className="w-[140px] h-[140px] rounded-full border-4 border-[#f5a623] overflow-hidden mx-auto mb-4 shadow-lg">
             <img 
-              src={settings?.teacherPhoto || "https://i.ibb.co/v4m0YmH/teacher-photo.png"} 
-              alt="ডা. আবদুল মোমিন" 
+              src={settings?.teacherPhoto || DEFAULT_TEACHER_AVATAR} 
+              alt={settings.portfolioContent.teacherName} 
               className="w-full h-full object-cover"
               onError={(e) => {
-                e.currentTarget.src = "https://api.dicebear.com/7.x/avataaars/svg?seed=Momin";
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = DEFAULT_TEACHER_AVATAR;
               }}
             />
           </div>
-          <p className="text-white text-[1.3rem] font-bold mb-1">ডা. আবদুল মোমিন</p>
-          <p className="text-white/80 text-[0.95rem] mb-10">B.A (Hons), M.A — ইংরেজি বিভাগ</p>
+          <p className="text-white text-[1.3rem] font-bold mb-1">{settings.portfolioContent.teacherName}</p>
+          <p className="text-white/80 text-[0.95rem] mb-10">{settings.portfolioContent.teacherDegree}</p>
 
           <div className="flex justify-center gap-4 flex-wrap mb-12">
-            <div className="hero-card-v2">
-              <span className="block text-[2rem] font-bold text-[#f5a625]">৩</span>
-              <span className="text-[0.9rem] text-white/90">মাসের কোর্স</span>
-            </div>
-            <div className="hero-card-v2">
-              <span className="block text-[2rem] font-bold text-[#f5a625]">৩৬</span>
-              <span className="text-[0.9rem] text-white/90">মোট ক্লাস</span>
-            </div>
-            <div className="hero-card-v2">
-              <span className="block text-[2rem] font-bold text-[#f5a625]">৫০০০+</span>
-              <span className="text-[0.9rem] text-white/90">শব্দভান্ডার</span>
-            </div>
-            <div className="hero-card-v2">
-              <span className="block text-[2rem] font-bold text-[#f5a625]">২০</span>
-              <span className="text-[0.9rem] text-white/90">অধ্যায়</span>
-            </div>
+            {(settings.portfolioContent.heroStats || []).map((st, idx) => (
+              <div key={idx} className="hero-card-v2">
+                <span className="block text-[2rem] font-bold text-[#f5a623] tabular-nums">{st.value}</span>
+                <span className="text-[0.9rem] text-white/90">{st.label}</span>
+              </div>
+            ))}
           </div>
 
           <a 
             href="#admission" 
-            className="inline-block bg-[#f5a625] text-[#0f4223] px-12 py-4 rounded-full text-[1.1rem] font-bold hover:bg-[#ffb84d] transition-all shadow-[0_4px_20px_rgba(245,166,37,0.4)] hover:shadow-[0_8px_28px_rgba(245,166,37,0.5)] hover:-translate-y-0.5"
+            className="inline-block bg-[#f5a623] text-[#0c3d23] px-10 py-3.5 rounded-full text-[1.05rem] font-bold hover:bg-[#ffb84d] transition-colors"
           >
-            📝 এখনই ভর্তি হোন
+            📝 {settings.portfolioContent.heroCtaText || "এখনই ভর্তি হোন"}
           </a>
         </div>
       </section>
 
+      {/* Latest Posts & Updates Section */}
+      {Array.isArray(settings.portfolioContent.posts) && settings.portfolioContent.posts.length > 0 && (
+        <section id="updates" className="py-16 px-6 bg-[var(--bg-main)] border-b border-[var(--border)]">
+          <div className="max-w-7xl mx-auto">
+            <div className="text-center mb-10">
+              <h2 className="text-[1.8rem] font-bold text-[var(--primary-dark)] mb-2">📢 সর্বশেষ পোস্ট ও আপডেট</h2>
+              <div className="w-16 h-1 bg-[var(--secondary)] mx-auto rounded-full"></div>
+            </div>
+            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {settings.portfolioContent.posts.map((post) => (
+                <article key={post.id} className="bg-white rounded-2xl border border-[var(--border)] overflow-hidden flex flex-col">
+                  {post.image && (
+                    <img src={post.image} alt={post.title} className="w-full h-48 object-cover" />
+                  )}
+                  <div className="p-6 flex-1 flex flex-col">
+                    <p className="text-xs font-medium text-primary mb-2 tabular-nums">
+                      {post.category} · {post.date}
+                    </p>
+                    <h3 className="text-lg font-bold text-[var(--text-main)] mb-2">{post.title}</h3>
+                    <p className="text-sm text-[var(--text-muted)] leading-relaxed whitespace-pre-line">{post.content}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* About Section */}
-      <section id="about" className="py-24 px-6 bg-white">
+      <section id="about" className="py-20 px-6 bg-white">
         <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-16">
-            <h2 className="text-[2.2rem] font-bold text-[#0f4223] mb-4 flex items-center justify-center gap-3">
-              📋 শিক্ষক পরিচিতি ও কোর্সের বিবরণ
+          <div className="text-center mb-14">
+            <h2 className="text-[2rem] font-bold text-[#0c3d23] mb-3">
+              {settings.portfolioContent.aboutTitle}
             </h2>
-            <div className="w-24 h-1.5 bg-[#f5a625] mx-auto rounded-full"></div>
+            <div className="w-20 h-1 bg-[#f5a623] mx-auto rounded-full"></div>
           </div>
 
           <div className="grid lg:grid-cols-[1fr_1.8fr] gap-12 items-start">
@@ -478,60 +468,49 @@ export default function Portfolio() {
               <div className="teacher-card-v2">
                 <div className="teacher-photo-ring-v2">
                   <img 
-                    src={settings?.teacherPhoto || "/teacher.png"} 
-                    alt="ডা. আবদুল মোমিন" 
+                    src={settings?.teacherPhoto || DEFAULT_TEACHER_AVATAR} 
+                    alt={settings.portfolioContent.teacherName} 
                     className="w-full h-full object-cover"
                     onError={(e) => {
-                      e.currentTarget.src = "https://api.dicebear.com/7.x/avataaars/svg?seed=Momin";
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = DEFAULT_TEACHER_AVATAR;
                     }}
                   />
                 </div>
-                <h3 className="text-[2rem] font-bold mb-2">ডা. আবদুল মোমিন</h3>
-                <p className="text-white/90 text-[1.1rem] mb-2 font-medium">পরিচালক: {settings?.instituteName || "বেসিক ইংলিশ থেরাপি"}</p>
-                <p className="text-white/90 text-[1rem] mb-4 font-medium">বি. এ, অনার্স, এম. এ (মাস্টার্স)<br />ইংরেজি বিভাগ</p>
-                <p className="text-white/70 text-[0.95rem] mb-10">সহকারী শিক্ষক<br />ছাতারপাইয়া আই-কে দাখিল মাদ্রাসা</p>
+                <h3 className="text-[1.75rem] font-bold mb-2">{settings.portfolioContent.teacherName}</h3>
+                <p className="text-white/90 text-[1rem] mb-2 font-medium">পরিচালক: {settings?.instituteName || "Life English Care"}</p>
+                <p className="text-white/90 text-[0.95rem] mb-3 font-medium">{settings.portfolioContent.teacherDegree}</p>
+                <p className="text-white/75 text-[0.9rem] mb-8">{settings.portfolioContent.teacherRole}</p>
                 
-                <div className="bg-white/10 border border-white/20 rounded-2xl p-5 flex items-center gap-4 text-left">
-                  <div className="text-3xl">🏛️</div>
-                  <p className="text-[0.9rem] font-bold leading-tight">কোর্স শেষে পরীক্ষার মাধ্যমে সরকারি সার্টিফিকেট প্রদান করা হবে</p>
+                <div className="bg-white/10 border border-white/20 rounded-xl p-4 flex items-center gap-3 text-left">
+                  <div className="text-2xl">🏛️</div>
+                  <p className="text-[0.88rem] font-medium leading-snug">{settings.portfolioContent.teacherCertNote}</p>
                 </div>
               </div>
             </div>
 
             {/* Course Details Content */}
             <div className="promise-section-v2">
-              <div className="promise-item-v2">
-                <div className="promise-icon-v2">📍</div>
-                <div>
-                  <h4 className="promise-title-v2">আমাদের প্রতিশ্রুতি</h4>
-                  <p className="promise-text-v2">আমি নিশ্চয়তা দিচ্ছি — যদি কোনো ছাত্র-ছাত্রী সঠিকভাবে পরিপূর্ণ কোর্সটি সম্পন্ন করে, তাহলে তার ইংরেজিতে কথা বলা এবং লেখার জড়তা কেটে যাবে ইনশাআল্লাহ।</p>
+              {(settings.portfolioContent.promises || []).map((item, idx) => (
+                <div key={idx} className="promise-item-v2">
+                  <div className="promise-icon-v2">{item.icon}</div>
+                  <div>
+                    <h4 className="promise-title-v2">{item.title}</h4>
+                    <p className="promise-text-v2">{item.text}</p>
+                  </div>
                 </div>
-              </div>
+              ))}
 
-              <div className="promise-item-v2">
-                <div className="promise-icon-v2">📊</div>
-                <div>
-                  <h4 className="promise-title-v2">পাঠদান পদ্ধতি</h4>
-                  <p className="promise-text-v2">প্রতিটি ক্লাস ১ ঘণ্টা ৩০ মিনিটের। ১ ঘণ্টা শিক্ষক নিজে পাঠদান করবেন, বাকি ৩০ মিনিট শিক্ষার্থীদের দিয়ে প্র্যাকটিস করানো হবে। মনিটরের মাধ্যমে ক্লাস এবং প্র্যাকটিস পরিচালিত হবে। প্র্যাকটিসের জন্য পার্টনার নির্ধারণ করে দেওয়া হবে।</p>
+              {settings.portfolioContent.guaranteeText && (
+                <div className="guarantee-footer-box-v2">
+                  <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center text-white shrink-0">
+                    <Check className="w-5 h-5" />
+                  </div>
+                  <p className="text-[0.98rem] font-semibold text-[#0c3d23] leading-relaxed">
+                    {settings.portfolioContent.guaranteeText}
+                  </p>
                 </div>
-              </div>
-
-              <div className="promise-item-v2">
-                <div className="promise-icon-v2">🔒</div>
-                <div>
-                  <h4 className="promise-title-v2">নিরাপত্তা ব্যবস্থা</h4>
-                  <p className="promise-text-v2">অত্র প্রতিষ্ঠানটির প্রতিটি কক্ষ সিসি ক্যামেরা দ্বারা নিয়ন্ত্রিত থাকবে।</p>
-                </div>
-              </div>
-
-              <div className="guarantee-footer-box-v2">
-                <div className="w-10 h-10 bg-emerald-500 rounded-lg flex items-center justify-center text-white text-xl shrink-0">
-                  <Check className="w-6 h-6" />
-                </div>
-                <p className="text-[1rem] font-bold text-emerald-950 leading-relaxed">
-                  কোর্স সংক্রান্ত সকল প্রকার বই ও শিট সম্পূর্ণ বিনামূল্যে প্রদান করা হবে।
-                </p>
-              </div>
+              )}
             </div>
           </div>
         </div>
@@ -637,27 +616,19 @@ export default function Portfolio() {
           </div>
 
           {/* Other Courses List */}
-          <div className="mt-16 bg-white rounded-3xl p-10 border border-slate-200 shadow-sm">
-            <h3 className="text-[1.4rem] font-bold text-[var(--primary-dark)] mb-8 flex items-center gap-3">
-              <span className="text-2xl">🔵</span> আমাদের অন্যান্য কোর্সসমূহ:
+          <div className="mt-14 bg-white rounded-2xl p-8 border border-[var(--border)]">
+            <h3 className="text-[1.3rem] font-bold text-[var(--primary-dark)] mb-6">
+              আমাদের অন্যান্য কোর্সসমূহ
             </h3>
-            <div className="grid md:grid-cols-2 gap-6">
-              <div className="flex items-center gap-4 p-4 bg-slate-50 rounded-2xl border border-slate-100">
-                <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center font-bold">A-Z</div>
-                <p className="font-bold text-slate-700">English Grammar Course</p>
-              </div>
-              <div className="flex items-center gap-4 p-4 bg-slate-50 rounded-2xl border border-slate-100">
-                <div className="w-12 h-12 bg-pink-100 text-pink-600 rounded-xl flex items-center justify-center font-bold">Kids</div>
-                <p className="font-bold text-slate-700">Kids Spoken Course</p>
-              </div>
-              <div className="flex items-center gap-4 p-4 bg-slate-50 rounded-2xl border border-slate-100">
-                <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center font-bold">SSC</div>
-                <p className="font-bold text-slate-700">SSC English Course</p>
-              </div>
-              <div className="flex items-center gap-4 p-4 bg-slate-50 rounded-2xl border border-slate-100">
-                <div className="w-12 h-12 bg-orange-100 text-orange-600 rounded-xl flex items-center justify-center font-bold">HSC</div>
-                <p className="font-bold text-slate-700">HSC English Course</p>
-              </div>
+            <div className="grid md:grid-cols-2 gap-4">
+              {(settings.portfolioContent.otherCourses || []).map((item, idx) => (
+                <div key={idx} className="flex items-center gap-4 p-4 bg-[var(--bg-main)] rounded-xl border border-[var(--border)]">
+                  <div className="w-12 h-12 bg-[var(--primary-soft)] text-primary rounded-xl flex items-center justify-center font-bold text-xs shrink-0">
+                    {item.code}
+                  </div>
+                  <p className="font-semibold text-[var(--text-main)]">{item.name}</p>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -666,29 +637,24 @@ export default function Portfolio() {
       {/* Batch Info Section */}
       <section id="batch" className="py-20 px-6 bg-white">
         <div className="max-w-4xl mx-auto">
-          <div className="text-center mb-12">
+          <div className="text-center mb-10">
             <h2 className="text-[1.8rem] font-bold text-[var(--primary-dark)] mb-2">📋 ব্যাচ ও সময়সূচী</h2>
             <div className="w-16 h-1 bg-[var(--secondary)] mx-auto rounded-full"></div>
           </div>
 
-          <div className="overflow-x-auto rounded-3xl border border-slate-200 shadow-xl">
+          <div className="overflow-x-auto rounded-2xl border border-[var(--border)]">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#0f4223] text-white">
-                  <th className="p-6 font-bold">ব্যাচ নং</th>
-                  <th className="p-6 font-bold">ক্লাস সময়</th>
+                <tr className="bg-[#0c3d23] text-white">
+                  <th className="p-5 font-semibold">ব্যাচ নং</th>
+                  <th className="p-5 font-semibold">ক্লাস সময়</th>
                 </tr>
               </thead>
               <tbody className="bg-white">
-                {[
-                  { id: "১ম ব্যাচ", time: "আলোচনা সাপেক্ষে" },
-                  { id: "২য় ব্যাচ", time: "আলোচনা সাপেক্ষে" },
-                  { id: "৩য় ব্যাচ", time: "আলোচনা সাপেক্ষে" },
-                  { id: "৪র্থ ব্যাচ", time: "আলোচনা সাপেক্ষে" },
-                ].map((batch, idx) => (
-                  <tr key={idx} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
-                    <td className="p-6 font-bold text-slate-700">{batch.id}</td>
-                    <td className="p-6 font-bold text-emerald-600">{batch.time}</td>
+                {(settings.portfolioContent.batches || []).map((batch, idx) => (
+                  <tr key={idx} className="border-b last:border-b-0 border-[var(--border)] hover:bg-[var(--bg-main)] transition-colors">
+                    <td className="p-5 font-semibold text-[var(--text-main)]">{batch.name}</td>
+                    <td className="p-5 font-medium text-primary">{batch.time}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1031,42 +997,45 @@ export default function Portfolio() {
           </div>
 
           <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-            <div className="bg-white/5 backdrop-blur-sm border border-white/10 p-8 rounded-3xl text-center hover:bg-white/10 transition-all group">
-              <div className="w-14 h-14 bg-[var(--secondary)]/20 text-[var(--secondary)] rounded-2xl flex items-center justify-center mx-auto mb-6 group-hover:scale-110 transition-transform">
-                <MapPin className="w-7 h-7" />
+            <div className="bg-white/5 border border-white/10 p-8 rounded-2xl text-center">
+              <div className="w-12 h-12 bg-[var(--secondary)]/20 text-[var(--secondary)] rounded-xl flex items-center justify-center mx-auto mb-5">
+                <MapPin className="w-6 h-6" />
               </div>
-              <h4 className="text-[1.1rem] font-bold mb-4">ঠিকানা</h4>
-              <p className="text-white/70 text-[0.92rem] leading-relaxed">
-                ছাতারপাইয়া পশ্চিম বাজার,<br />
-                নুর জাহান কমপ্লেক্স,<br />
-                ওয়ান ব্যাংকের নিচ তলা,<br />
-                সেনবাগ, নোয়াখালী
+              <h4 className="text-[1.05rem] font-bold mb-3">ঠিকানা</h4>
+              <p className="text-white/75 text-[0.9rem] leading-relaxed">
+                {settings?.address}
               </p>
             </div>
 
-            <div className="bg-white/5 backdrop-blur-sm border border-white/10 p-8 rounded-3xl text-center hover:bg-white/10 transition-all group">
-              <div className="w-14 h-14 bg-[var(--secondary)]/20 text-[var(--secondary)] rounded-2xl flex items-center justify-center mx-auto mb-6 group-hover:scale-110 transition-transform">
-                <Phone className="w-7 h-7" />
+            <div className="bg-white/5 border border-white/10 p-8 rounded-2xl text-center">
+              <div className="w-12 h-12 bg-[var(--secondary)]/20 text-[var(--secondary)] rounded-xl flex items-center justify-center mx-auto mb-5">
+                <Phone className="w-6 h-6" />
               </div>
-              <h4 className="text-[1.1rem] font-bold mb-4">ফোন নম্বর</h4>
-              <p className="text-white/70 text-[1rem] font-bold mb-1">{settings?.phone}</p>
+              <h4 className="text-[1.05rem] font-bold mb-3">ফোন নম্বর</h4>
+              <p className="text-white/80 text-[1rem] font-bold tabular-nums">{settings?.phone}</p>
             </div>
 
-            <div className="bg-white/5 backdrop-blur-sm border border-white/10 p-8 rounded-3xl text-center hover:bg-white/10 transition-all group">
-              <div className="w-14 h-14 bg-[var(--secondary)]/20 text-[var(--secondary)] rounded-2xl flex items-center justify-center mx-auto mb-6 group-hover:scale-110 transition-transform">
-                <MessageSquare className="w-7 h-7" />
+            <div className="bg-white/5 border border-white/10 p-8 rounded-2xl text-center">
+              <div className="w-12 h-12 bg-[var(--secondary)]/20 text-[var(--secondary)] rounded-xl flex items-center justify-center mx-auto mb-5">
+                <MessageSquare className="w-6 h-6" />
               </div>
-              <h4 className="text-[1.1rem] font-bold mb-4">WHATSAPP</h4>
-              <p className="text-white/70 text-[1rem] font-bold">{settings?.phone}</p>
+              <h4 className="text-[1.05rem] font-bold mb-3">WHATSAPP</h4>
+              <p className="text-white/80 text-[1rem] font-bold tabular-nums">
+                {settings.portfolioContent.whatsapp || settings?.phone}
+              </p>
             </div>
 
-            <div className="bg-white/5 backdrop-blur-sm border border-white/10 p-8 rounded-3xl text-center hover:bg-white/10 transition-all group">
-              <div className="w-14 h-14 bg-[var(--secondary)]/20 text-[var(--secondary)] rounded-2xl flex items-center justify-center mx-auto mb-6 group-hover:scale-110 transition-transform">
-                <Clock className="w-7 h-7" />
+            <div className="bg-white/5 border border-white/10 p-8 rounded-2xl text-center">
+              <div className="w-12 h-12 bg-[var(--secondary)]/20 text-[var(--secondary)] rounded-xl flex items-center justify-center mx-auto mb-5">
+                <Clock className="w-6 h-6" />
               </div>
-              <h4 className="text-[1.1rem] font-bold mb-4">ক্লাসের সময়</h4>
-              <p className="text-white/70 text-[1rem] font-bold mb-1">সপ্তাহে ৩ দিন</p>
-              <p className="text-white/70 text-[0.92rem]">সময়: পরামর্শযোগ্য</p>
+              <h4 className="text-[1.05rem] font-bold mb-3">ক্লাসের সময়</h4>
+              <p className="text-white/80 text-[1rem] font-bold mb-1">
+                {settings.portfolioContent.classDaysText}
+              </p>
+              <p className="text-white/70 text-[0.9rem]">
+                {settings.portfolioContent.classTimeNote}
+              </p>
             </div>
           </div>
         </div>
@@ -1080,25 +1049,40 @@ export default function Portfolio() {
               <div className="font-rajdhani text-[1.5rem] font-bold text-[var(--secondary)] tracking-wider uppercase">
                 {settings?.instituteName || "Life English Care"}
               </div>
-              <p className="text-white/60 text-[0.92rem] leading-relaxed">
-                আমরা বিশ্বাস করি সঠিক দিকনির্দেশনা এবং কঠোর পরিশ্রমের মাধ্যমে যে কেউ ইংরেজিতে দক্ষ হয়ে উঠতে পারে। আমাদের লক্ষ্য প্রতিটি শিক্ষার্থীকে আত্মবিশ্বাসী করে তোলা।
+              <p className="text-white/65 text-[0.92rem] leading-relaxed">
+                {settings.portfolioContent.footerBio}
               </p>
-              <div className="flex gap-4">
-                <a href="#" className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center hover:bg-[var(--secondary)] hover:text-[var(--text-main)] transition-all">
-                  <Facebook className="w-5 h-5" />
+              <div className="flex gap-3">
+                <a
+                  href={settings.portfolioContent.facebookUrl || "#"}
+                  target={settings.portfolioContent.facebookUrl ? "_blank" : undefined}
+                  rel={settings.portfolioContent.facebookUrl ? "noopener noreferrer" : undefined}
+                  className="w-9 h-9 bg-white/10 rounded-full flex items-center justify-center hover:bg-[var(--secondary)] hover:text-[#0c3d23] transition-colors"
+                >
+                  <Facebook className="w-4 h-4" />
                 </a>
-                <a href="#" className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center hover:bg-[var(--secondary)] hover:text-[var(--text-main)] transition-all">
-                  <Instagram className="w-5 h-5" />
+                <a
+                  href={settings.portfolioContent.instagramUrl || "#"}
+                  target={settings.portfolioContent.instagramUrl ? "_blank" : undefined}
+                  rel={settings.portfolioContent.instagramUrl ? "noopener noreferrer" : undefined}
+                  className="w-9 h-9 bg-white/10 rounded-full flex items-center justify-center hover:bg-[var(--secondary)] hover:text-[#0c3d23] transition-colors"
+                >
+                  <Instagram className="w-4 h-4" />
                 </a>
-                <a href="#" className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center hover:bg-[var(--secondary)] hover:text-[var(--text-main)] transition-all">
-                  <Youtube className="w-5 h-5" />
+                <a
+                  href={settings.portfolioContent.youtubeUrl || "#"}
+                  target={settings.portfolioContent.youtubeUrl ? "_blank" : undefined}
+                  rel={settings.portfolioContent.youtubeUrl ? "noopener noreferrer" : undefined}
+                  className="w-9 h-9 bg-white/10 rounded-full flex items-center justify-center hover:bg-[var(--secondary)] hover:text-[#0c3d23] transition-colors"
+                >
+                  <Youtube className="w-4 h-4" />
                 </a>
               </div>
             </div>
 
             <div>
-              <h4 className="text-[1.1rem] font-bold mb-6 text-white">প্রয়োজনীয় লিংক</h4>
-              <ul className="space-y-4 text-white/60 text-[0.92rem]">
+              <h4 className="text-[1.05rem] font-bold mb-5 text-white">প্রয়োজনীয় লিংক</h4>
+              <ul className="space-y-3 text-white/65 text-[0.92rem]">
                 <li><a href="#about" className="hover:text-[var(--secondary)] transition-colors">শিক্ষক পরিচিতি</a></li>
                 <li><a href="#courses" className="hover:text-[var(--secondary)] transition-colors">আমাদের কোর্সসমূহ</a></li>
                 <li><a href="#batch" className="hover:text-[var(--secondary)] transition-colors">ব্যাচ ও সময়সূচী</a></li>
@@ -1107,49 +1091,47 @@ export default function Portfolio() {
             </div>
 
             <div>
-              <h4 className="text-[1.1rem] font-bold mb-6 text-white">যোগাযোগ</h4>
-              <ul className="space-y-4 text-white/60 text-[0.92rem]">
+              <h4 className="text-[1.05rem] font-bold mb-5 text-white">যোগাযোগ</h4>
+              <ul className="space-y-3 text-white/65 text-[0.92rem]">
                 <li className="flex items-start gap-3">
-                  <MapPin className="w-5 h-5 text-[var(--secondary)] shrink-0" />
-                  <span>ছাতারপাইয়া পশ্চিম বাজার, নুর জাহান কমপ্লেক্স, ওয়ান ব্যাংকের নিচ তলা, সেনবাগ, নোয়াখালী</span>
+                  <MapPin className="w-4 h-4 text-[var(--secondary)] shrink-0 mt-1" />
+                  <span>{settings?.address}</span>
                 </li>
                 <li className="flex items-center gap-3">
-                  <Phone className="w-5 h-5 text-[var(--secondary)] shrink-0" />
-                  <span>{settings?.phone}</span>
+                  <Phone className="w-4 h-4 text-[var(--secondary)] shrink-0" />
+                  <span className="tabular-nums">{settings?.phone}</span>
                 </li>
                 <li className="flex items-center gap-3">
-                  <Mail className="w-5 h-5 text-[var(--secondary)] shrink-0" />
+                  <Mail className="w-4 h-4 text-[var(--secondary)] shrink-0" />
                   <span>{settings?.email}</span>
                 </li>
               </ul>
             </div>
 
             <div>
-              <h4 className="text-[1.1rem] font-bold mb-6 text-white">অফিস সময়</h4>
-              <ul className="space-y-4 text-white/60 text-[0.92rem]">
-                <li className="flex justify-between">
+              <h4 className="text-[1.05rem] font-bold mb-5 text-white">অফিস সময়</h4>
+              <ul className="space-y-3 text-white/65 text-[0.92rem]">
+                <li className="flex justify-between gap-3">
                   <span>শনিবার - বৃহস্পতিবার:</span>
-                  <span>০৮:০০ AM - ০৯:০০ PM</span>
+                  <span className="tabular-nums">{settings.portfolioContent.officeHoursText}</span>
                 </li>
                 <li className="flex justify-between text-[var(--secondary)]">
-                  <span>শুক্রবার:</span>
-                  <span>বন্ধ</span>
+                  <span>{settings.portfolioContent.officeClosedDay}</span>
                 </li>
               </ul>
             </div>
           </div>
 
-          <div className="pt-8 border-t border-white/5 text-center text-white/40 text-[0.85rem]">
-            <p className="mb-2">© {new Date().getFullYear()} {settings?.instituteName || "Life English Care"} — ডা. আবদুল মোমিন কর্তৃক পরিচালিত</p>
-            <p>Govt. Reg. No: 165451 | TICTB/BTEB অনুমোদিত | Institute Code: 76148</p>
-            <p className="mt-4 opacity-50">Developed by <span className="text-white/60">Rony Talukder</span></p>
+          <div className="pt-8 border-t border-white/10 text-center text-white/45 text-[0.85rem]">
+            <p className="mb-1.5">© {new Date().getFullYear()} {settings?.instituteName || "Life English Care"} — {settings.portfolioContent.teacherName} কর্তৃক পরিচালিত</p>
+            <p className="tabular-nums">Govt. Reg. No: {settings.portfolioContent.regNo} | TICTB/BTEB অনুমোদিত | Institute Code: {settings.portfolioContent.instituteCode}</p>
           </div>
         </div>
       </footer>
 
       {/* Floating WhatsApp Button */}
       <a 
-        href={`https://wa.me/88${String(settings?.phone || "01707581180").replace(/-/g, '')}?text=${encodeURIComponent("আসসালামু আলাইকুম, আমি আপনাদের কোর্স সম্পর্কে জানতে চাই।")}`}
+        href={`https://wa.me/88${String(settings.portfolioContent.whatsapp || settings?.phone || "01707581180").replace(/[^0-9]/g, '')}?text=${encodeURIComponent("আসসালামু আলাইকুম, আমি আপনাদের কোর্স সম্পর্কে জানতে চাই।")}`}
         target="_blank" 
         rel="noopener noreferrer"
         className="wa-float"

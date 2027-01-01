@@ -80,6 +80,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 import Portfolio from "./pages/Portfolio";
+import PortfolioEditor from "./pages/PortfolioEditor";
 
 import AdmissionsManagement from "./pages/AdmissionsManagement";
 import CourseManagement from "./pages/CourseManagement";
@@ -108,6 +109,7 @@ export default function App() {
         <Route path="/admin" element={<ProtectedRoute><Layout /></ProtectedRoute>}>
           <Route index element={<Navigate to="/admin/dashboard" replace />} />
           <Route path="dashboard" element={<Dashboard />} />
+          <Route path="portfolio" element={<PortfolioEditor />} />
           <Route path="admission" element={<Admission />} />
           <Route path="admissions-requests" element={<AdmissionsManagement />} />
           <Route path="courses" element={<CourseManagement />} />

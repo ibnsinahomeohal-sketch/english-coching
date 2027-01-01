@@ -1,67 +1,90 @@
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import { useState, useEffect } from "react";
-import { 
-  LayoutDashboard, BookOpen, Clock, MessageSquare, FileText, 
-  UserCircle, Settings as SettingsIcon, Mic, Users, Award, 
-  LogOut, Bell, Sun, Moon, Menu, Bot, BrainCircuit, GraduationCap,
-  Search, ChevronRight
+import {
+  LayoutDashboard,
+  BookOpen,
+  Clock,
+  MessageSquare,
+  FileText,
+  UserCircle,
+  Mic,
+  Users,
+  Award,
+  LogOut,
+  Menu,
+  X,
+  Bot,
+  BrainCircuit,
+  GraduationCap,
+  ExternalLink,
 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { supabase } from "../lib/supabaseClient";
 import { toast } from "sonner";
 import { MobileBottomNav } from "./MobileBottomNav";
-import { motion, AnimatePresence } from "motion/react";
 
 const studentNavigation = [
   {
-    label: "LEARNING",
+    label: "Learning",
     items: [
       { name: "Dashboard", href: "/student/dashboard", icon: LayoutDashboard },
       { name: "Daily Quiz", href: "/student/daily-quiz", icon: BrainCircuit },
       { name: "Class Schedule", href: "/student/schedule", icon: Clock },
       { name: "Homework", href: "/student/homework", icon: BookOpen },
-      { name: "Chat", href: "/student/chat", icon: MessageSquare },
-      { name: "Leaderboard", href: "/student/leaderboard", icon: Award },
       { name: "Course Notes", href: "/student/notes", icon: FileText },
       { name: "My Exams", href: "/student/my-exams", icon: Award },
-      { name: "Back to Portfolio", href: "/", icon: GraduationCap },
-    ]
+    ],
   },
   {
-    label: "PRACTICE",
+    label: "Practice",
     items: [
       { name: "Speaking Practice", href: "/student/speaking", icon: Mic },
+      { name: "Leaderboard", href: "/student/leaderboard", icon: Award },
+      { name: "Student Chat", href: "/student/chat", icon: MessageSquare },
       { name: "Community", href: "/student/community", icon: Users },
       { name: "AI & Support", href: "/student/ai-support", icon: Bot },
-    ]
+    ],
   },
   {
-    label: "ACCOUNT",
+    label: "Account",
     items: [
       { name: "Student Profile", href: "/student/profile", icon: UserCircle },
-    ]
-  }
+    ],
+  },
 ];
 
 export default function StudentLayout() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [isDark, setIsDark] = useState(localStorage.getItem("theme") === "dark");
   const [user, setUser] = useState<any>(null);
+  const [studentName, setStudentName] = useState<string>("");
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   useEffect(() => {
-    supabase.auth.getUser().then((resp) => {
-      setUser(resp?.data?.user || null);
-    }).catch(err => {
-      console.error("Error getting user in StudentLayout:", err);
-    });
+    const sessionStr = localStorage.getItem("studentSession");
+    if (sessionStr) {
+      try {
+        const parsed = JSON.parse(sessionStr);
+        if (parsed?.name) setStudentName(parsed.name);
+      } catch {
+        // ignore invalid json
+      }
+    }
+
+    supabase.auth
+      .getUser()
+      .then((resp) => {
+        setUser(resp?.data?.user || null);
+      })
+      .catch((err) => {
+        console.error("Error getting user in StudentLayout:", err);
+      });
   }, []);
 
   const handleLogout = async () => {
     try {
-      localStorage.removeItem('studentSession');
-      const { error } = await supabase.auth.signOut();
+      localStorage.removeItem("studentSession");
+      await supabase.auth.signOut();
       toast.success("Logged out successfully");
       navigate("/login");
     } catch (error: any) {
@@ -69,38 +92,48 @@ export default function StudentLayout() {
     }
   };
 
+  const displayName = studentName || user?.email?.split("@")[0] || "Student";
+  const currentPageName =
+    studentNavigation
+      .flatMap((g) => g.items)
+      .find((n) => n.href === location.pathname)?.name || "Dashboard";
+
   return (
-    <div className="flex h-screen bg-[#F8FAFC] text-slate-900 overflow-hidden font-sans">
-      {/* Sidebar */}
-      <motion.div 
-        initial={false}
-        animate={{ x: isSidebarOpen ? 0 : (window.innerWidth < 768 ? -320 : 0) }}
+    <div className="flex h-screen bg-[var(--bg-main)] text-[var(--text-main)] overflow-hidden font-sans">
+      {/* Forest Green Sidebar */}
+      <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 w-80 bg-white border-r border-slate-100 flex flex-col transition-all duration-500 md:relative md:translate-x-0 shadow-2xl shadow-slate-200/50",
-          !isSidebarOpen && "md:w-80"
+          "fixed inset-y-0 left-0 z-50 w-[258px] bg-gradient-to-b from-[#0e4a2b] via-[#115532] to-[#0b3a22] text-white flex flex-col transition-transform duration-300 md:relative md:translate-x-0 border-r border-[#09301c]",
+          isSidebarOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
-        <div className="h-32 flex items-center px-10 relative overflow-hidden group">
-          <div className="absolute top-0 right-0 w-32 h-32 bg-primary/5 rounded-full -mr-16 -mt-16 group-hover:bg-primary/10 transition-colors duration-500" />
-          <div className="w-14 h-14 bg-gradient-to-br from-primary to-secondary rounded-2xl mr-5 flex items-center justify-center text-secondary shadow-2xl shadow-primary/30 group-hover:rotate-6 transition-transform duration-500">
-            <GraduationCap className="h-8 w-8" />
-          </div>
-          <div className="relative z-10">
-            <h1 className="text-2xl font-display font-black tracking-tighter text-slate-900 leading-none mb-1">
-              English <span className="text-primary italic">Therapy</span>
-            </h1>
-            <p className="text-[10px] font-black uppercase tracking-[0.4em] text-slate-400">Excellence Portal</p>
-          </div>
+        <div className="h-16 flex items-center justify-between px-5 border-b border-white/10 shrink-0">
+          <Link to="/student/dashboard" className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 bg-white rounded-xl flex items-center justify-center text-[#0e4a2b] shrink-0">
+              <GraduationCap className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-[15px] font-display font-bold tracking-tight text-white truncate leading-tight">
+                Life English <span className="text-[#f5c451]">Care</span>
+              </h1>
+              <p className="text-[11px] text-emerald-200/75 leading-tight">Student Portal</p>
+            </div>
+          </Link>
+          <button
+            className="md:hidden p-1.5 text-emerald-100 hover:bg-white/10 rounded-lg"
+            onClick={() => setIsSidebarOpen(false)}
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
-        <nav className="flex-1 px-8 py-4 space-y-12 overflow-y-auto custom-scrollbar">
+        <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto custom-scrollbar">
           {studentNavigation.map((group) => (
             <div key={group.label}>
-              <h3 className="px-6 text-[10px] font-black text-slate-300 uppercase tracking-[0.5em] mb-8 flex items-center gap-4">
+              <h3 className="px-3 text-[11px] font-semibold text-emerald-200/60 mb-1.5">
                 {group.label}
-                <div className="h-px flex-1 bg-slate-50" />
               </h3>
-              <div className="space-y-3">
+              <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const isActive = location.pathname === item.href;
                   return (
@@ -109,37 +142,19 @@ export default function StudentLayout() {
                       to={item.href}
                       onClick={() => setIsSidebarOpen(false)}
                       className={cn(
-                        "group flex items-center px-6 py-4.5 text-sm font-bold rounded-[1.5rem] transition-all duration-500 relative overflow-hidden",
-                        isActive 
-                          ? "text-primary shadow-2xl shadow-primary/10 scale-[1.02] z-10" 
-                          : "text-slate-500 hover:bg-primary/5 hover:text-primary"
+                        "flex items-center px-3 py-2 text-[13.5px] font-medium rounded-xl transition-colors",
+                        isActive
+                          ? "bg-white text-[#0e4a2b] font-semibold shadow-sm"
+                          : "text-emerald-50/85 hover:bg-white/10 hover:text-white"
                       )}
                     >
-                      <item.icon className={cn(
-                        "h-5.5 w-5.5 mr-4 transition-all duration-500",
-                        isActive ? "text-primary scale-110 rotate-3" : "text-slate-400 group-hover:text-primary group-hover:scale-110"
-                      )} />
-                      <span className="relative z-10 tracking-tight">{item.name}</span>
-                      
-                      {isActive && (
-                        <motion.div 
-                          layoutId="sidebar-active-pill"
-                          className="absolute inset-0 bg-secondary -z-10"
-                          transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
-                        />
-                      )}
-                      
-                      {isActive && (
-                        <motion.div 
-                          initial={{ scale: 0 }}
-                          animate={{ scale: 1 }}
-                          className="ml-auto w-2 h-2 rounded-full bg-primary shadow-[0_0_12px_rgba(0,77,64,0.4)]" 
-                        />
-                      )}
-                      
-                      {!isActive && (
-                        <ChevronRight className="ml-auto h-4 w-4 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300 text-primary" />
-                      )}
+                      <item.icon
+                        className={cn(
+                          "h-4 w-4 mr-3 shrink-0",
+                          isActive ? "text-[#14643a]" : "text-emerald-200/75"
+                        )}
+                      />
+                      <span className="truncate">{item.name}</span>
                     </Link>
                   );
                 })}
@@ -148,91 +163,78 @@ export default function StudentLayout() {
           ))}
         </nav>
 
-        <div className="p-10 border-t border-slate-50 bg-slate-50/30">
-          <button 
-            onClick={handleLogout}
-            className="flex items-center w-full px-8 py-5 text-sm font-black text-rose-500 rounded-[1.5rem] hover:bg-rose-500 hover:text-white transition-all duration-500 group shadow-sm hover:shadow-xl hover:shadow-rose-500/20 active:scale-95"
+        <div className="p-3 border-t border-white/10 space-y-1 shrink-0">
+          <Link
+            to="/"
+            className="flex items-center w-full px-3 py-2 text-[13.5px] font-medium text-emerald-50/85 rounded-xl hover:bg-white/10 hover:text-white transition-colors"
           >
-            <LogOut className="mr-4 h-5 w-5 transition-transform group-hover:-translate-x-1" />
-            Logout Session
+            <ExternalLink className="mr-3 h-4 w-4 shrink-0 text-emerald-200/75" />
+            Public Portfolio
+          </Link>
+          <button
+            onClick={handleLogout}
+            className="flex items-center w-full px-3 py-2 text-[13.5px] font-medium text-rose-200 rounded-xl hover:bg-rose-500/20 hover:text-white transition-colors cursor-pointer"
+          >
+            <LogOut className="mr-3 h-4 w-4 shrink-0" />
+            Sign Out
           </button>
         </div>
-      </motion.div>
+      </aside>
 
-      {/* Overlay */}
-      <AnimatePresence>
-        {isSidebarOpen && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="md:hidden fixed inset-0 bg-slate-900/60 backdrop-blur-md z-40 transition-all duration-500" 
-            onClick={() => setIsSidebarOpen(false)} 
-          />
-        )}
-      </AnimatePresence>
+      {/* Mobile Overlay */}
+      {isSidebarOpen && (
+        <div
+          className="md:hidden fixed inset-0 bg-[#092b19]/50 backdrop-blur-[2px] z-40"
+          onClick={() => setIsSidebarOpen(false)}
+        />
+      )}
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
-        {/* Background Gradients */}
-        <div className="absolute top-0 right-0 w-[800px] h-[800px] bg-primary/5 rounded-full blur-[120px] -mr-64 -mt-64 pointer-events-none" />
-        <div className="absolute bottom-0 left-0 w-[600px] h-[600px] bg-secondary/5 rounded-full blur-[120px] -ml-48 -mb-48 pointer-events-none" />
-
-        <header className="h-32 bg-white/70 backdrop-blur-3xl border-b border-slate-100 flex items-center justify-between px-12 sticky top-0 z-40">
-          <div className="flex items-center gap-8">
-            <button 
-              className="md:hidden p-4 text-slate-600 hover:bg-slate-100 rounded-2xl transition-all active:scale-90" 
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <header className="h-16 bg-white border-b border-[var(--border)] flex items-center justify-between px-4 md:px-8 shrink-0 z-10">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              className="md:hidden p-2 text-primary hover:bg-[var(--bg-subtle)] rounded-xl"
               onClick={() => setIsSidebarOpen(true)}
             >
-              <Menu className="h-8 w-8" />
+              <Menu className="h-5 w-5" />
             </button>
-            <div className="flex flex-col">
-              <div className="flex items-center gap-3 mb-2">
-                <div className="w-2.5 h-2.5 rounded-full bg-primary animate-pulse shadow-[0_0_12px_rgba(0,77,64,0.5)]" />
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.4em]">Active Session</p>
-              </div>
-              <h2 className="text-4xl font-display font-black text-slate-900 tracking-tighter leading-none">
-                {studentNavigation.flatMap(g => g.items).find((n) => n.href === location.pathname)?.name || "Dashboard"}
+            <div className="min-w-0">
+              <h2 className="text-[17px] font-display font-bold text-[#0e4a2b] truncate leading-tight">
+                {currentPageName}
               </h2>
+              <p className="text-xs text-[var(--text-muted)] truncate hidden sm:block">
+                Student Portal · {displayName}
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-10">
-            <div className="hidden lg:flex items-center gap-4 px-6 py-3 bg-slate-50 rounded-2xl border border-slate-100 group focus-within:ring-2 ring-primary/20 transition-all">
-              <Search className="h-5 w-5 text-slate-400 group-focus-within:text-primary transition-colors" />
-              <input 
-                type="text" 
-                placeholder="Search resources..." 
-                className="bg-transparent border-none outline-none text-sm font-bold text-slate-600 placeholder:text-slate-300 w-48 focus:w-64 transition-all"
-              />
-            </div>
-
-            <div className="flex items-center gap-6">
-              <div className="hidden sm:flex flex-col items-end">
-                <p className="text-base font-black text-slate-900 tracking-tight">{user?.email?.split('@')[0]}</p>
-                <div className="flex items-center gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-                  <p className="text-[10px] font-black text-primary uppercase tracking-[0.2em]">Premium Scholar</p>
-                </div>
-              </div>
-              <div className="h-16 w-16 rounded-[1.8rem] bg-gradient-to-br from-primary to-secondary p-[3px] shadow-2xl shadow-primary/20 group cursor-pointer transition-all hover:scale-110 active:scale-95 relative">
-                <div className="absolute -top-1 -right-1 w-5 h-5 bg-primary border-4 border-white rounded-full z-10" />
-                <div className="h-full w-full bg-white rounded-[1.5rem] flex items-center justify-center text-primary font-black text-2xl group-hover:bg-primary group-hover:text-secondary transition-all duration-500">
-                  {user?.email?.[0].toUpperCase() || "S"}
-                </div>
-              </div>
-            </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <Link
+              to="/student/daily-quiz"
+              className="hidden sm:flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-primary hover:bg-primary-dark rounded-xl transition-colors whitespace-nowrap shrink-0"
+            >
+              <BrainCircuit className="h-3.5 w-3.5" />
+              Daily Quiz
+            </Link>
+            <Link
+              to="/student/profile"
+              className="h-9 w-9 rounded-xl bg-[#0e4a2b] text-white flex items-center justify-center font-semibold text-sm shrink-0"
+              title={displayName}
+            >
+              {displayName[0]?.toUpperCase() || "S"}
+            </Link>
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-12 pb-32 md:pb-12 relative z-10">
+        <main className="flex-1 overflow-y-auto p-4 md:p-7 pb-24 md:pb-8 bg-[var(--bg-main)]">
           <div className="max-w-7xl mx-auto">
             <Outlet />
           </div>
         </main>
-        
-        <MobileBottomNav />
       </div>
+
+      <MobileBottomNav />
     </div>
   );
 }

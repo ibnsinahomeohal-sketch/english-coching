@@ -55,12 +55,14 @@ export default function Login() {
     setLoading(true);
 
     try {
+      const trimmedIdentifier = email.trim();
+
       if (role === 'student' || role === 'parent') {
         // Table-based login for students and parents
         const { data, error } = await supabase
           .from('students')
           .select('*')
-          .eq('student_id', email)
+          .eq('student_id', trimmedIdentifier)
           .eq('password', password)
           .single();
 
@@ -82,7 +84,7 @@ export default function Login() {
 
       // Standard Auth for Admin/Teacher
       const { error } = await supabase.auth.signInWithPassword({
-        email,
+        email: trimmedIdentifier,
         password,
       });
 

@@ -1,204 +1,380 @@
-import { 
-  Users, GraduationCap, CreditCard, CalendarCheck, 
-  TrendingUp, ArrowUpRight, ArrowDownRight, 
-  Clock, BookOpen, FileQuestion, Trophy, Activity, MessageSquare
+import {
+  Users,
+  CreditCard,
+  CalendarCheck,
+  ArrowUpRight,
+  Clock,
+  BookOpen,
+  FileQuestion,
+  MessageSquare,
+  Globe,
+  UserPlus,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
-import { cn } from "../lib/utils";
+import { toast } from "sonner";
+
+interface CourseBreakdown {
+  label: string;
+  count: number;
+}
 
 export default function Dashboard() {
   const [stats, setStats] = useState({
     totalStudents: 0,
-    recentAdmissions: 0,
+    paidStudents: 0,
     pendingAdmissions: 0,
     totalRevenue: 0,
-    attendanceRate: 0
+    totalDue: 0,
+    activeBatches: 0,
   });
+  const [courseBreakdown, setCourseBreakdown] = useState<CourseBreakdown[]>([]);
+  const [recentStudents, setRecentStudents] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     fetchStats();
   }, []);
 
   const fetchStats = async () => {
+    setIsLoading(true);
     try {
-      const { count, error } = await supabase
-        .from('students')
-        .select('student_id', { count: 'exact', head: true });
-      
-      if (!error) {
-        setStats(prev => ({ ...prev, totalStudents: count || 0 }));
+      const [studentsResp, pendingResp, batchesResp] = await Promise.all([
+        supabase
+          .from("students")
+          .select("student_id, name, course, batch, paid_amount, due_amount, fee")
+          .order("student_id", { ascending: false }),
+        supabase.from("pending_admissions").select("*", { count: "exact", head: true }),
+        supabase.from("batches").select("*", { count: "exact", head: true }),
+      ]);
+
+      if (studentsResp.error) {
+        console.error("Dashboard students query error:", studentsResp.error);
+        toast.error("Failed to load students: " + studentsResp.error.message);
       }
 
-      // Calculate Total Revenue from students paid_amount
-      const { data: studentsRevenue } = await supabase
-        .from('students')
-        .select('paid_amount');
-      
-      const revenue = (studentsRevenue || []).reduce((acc, curr) => acc + (curr.paid_amount || 0), 0);
+      const students = studentsResp.data || [];
 
-      const sevenDaysAgo = new Date();
-      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-      
-      const { count: recentCount } = await supabase
-        .from('students')
-        .select('student_id', { count: 'exact', head: true })
-        .gte('created_at', sevenDaysAgo.toISOString());
-      
-      const { count: pendingCount } = await supabase
-        .from('pending_admissions')
-        .select('*', { count: 'exact', head: true });
+      const revenue = students.reduce((acc, curr) => acc + (Number(curr.paid_amount) || 0), 0);
+      const due = students.reduce((acc, curr) => {
+        if (typeof curr.due_amount === "number") return acc + curr.due_amount;
+        return acc + Math.max(0, (Number(curr.fee) || 0) - (Number(curr.paid_amount) || 0));
+      }, 0);
+      const paidStudents = students.filter((s) => (Number(s.paid_amount) || 0) > 0).length;
 
-      const { count: activeClassesCount } = await supabase
-        .from('batches')
-        .select('*', { count: 'exact', head: true });
-      
-      setStats(prev => ({ 
-        ...prev, 
-        recentAdmissions: recentCount || 0,
-        pendingAdmissions: pendingCount || 0,
+      // Group real enrolled students by course
+      const courseMap = new Map<string, number>();
+      students.forEach((s) => {
+        const key = String(s.course || "Unassigned").trim() || "Unassigned";
+        courseMap.set(key, (courseMap.get(key) || 0) + 1);
+      });
+      const breakdown: CourseBreakdown[] = Array.from(courseMap.entries())
+        .map(([label, count]) => ({ label, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 6);
+
+      setStats({
+        totalStudents: students.length,
+        paidStudents,
+        pendingAdmissions: pendingResp.count || 0,
         totalRevenue: revenue,
-        attendanceRate: activeClassesCount || 0 // Reusing attendanceRate state for active classes count for now or adding a new one
-      }));
+        totalDue: due,
+        activeBatches: batchesResp.count || 0,
+      });
+      setCourseBreakdown(breakdown);
+      setRecentStudents(students.slice(0, 6));
     } catch (err) {
       console.error("Error fetching stats:", err);
+      toast.error("Failed to load dashboard summary");
+    } finally {
+      setIsLoading(false);
     }
   };
 
+  const maxCourseCount = Math.max(1, ...courseBreakdown.map((c) => c.count));
+
+  const kpis = [
+    {
+      label: "Total Students",
+      value: stats.totalStudents.toLocaleString(),
+      sub: `${stats.paidStudents} with payment`,
+      icon: Users,
+      href: "/admin/students",
+    },
+    {
+      label: "Pending Requests",
+      value: stats.pendingAdmissions.toLocaleString(),
+      sub: "Admission applications",
+      icon: MessageSquare,
+      href: "/admin/admissions-requests",
+    },
+    {
+      label: "Collected Fees",
+      value: `৳${stats.totalRevenue.toLocaleString()}`,
+      sub: `৳${stats.totalDue.toLocaleString()} due`,
+      icon: CreditCard,
+      href: "/admin/fees",
+    },
+    {
+      label: "Active Batches",
+      value: stats.activeBatches.toLocaleString(),
+      sub: "Running schedules",
+      icon: Clock,
+      href: "/admin/courses",
+    },
+  ];
+
+  const quickActions = [
+    { name: "Edit & Update Portfolio", sub: "Posts, hero, gallery & courses", href: "/admin/portfolio", icon: Globe },
+    { name: "New Admission", sub: "Enroll a student directly", href: "/admin/admission", icon: UserPlus },
+    { name: "Take Attendance", sub: "Mark today's batch presence", href: "/admin/attendance", icon: CalendarCheck },
+    { name: "Collect Fees", sub: "Record student payments", href: "/admin/fees", icon: CreditCard },
+    { name: "Assign Homework", sub: "Send tasks to batches", href: "/admin/homework", icon: BookOpen },
+    { name: "Manage Exams", sub: "Create & grade assessments", href: "/admin/exams", icon: FileQuestion },
+  ];
+
   return (
-    <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-700">
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {[
-          { label: "Total Students", value: stats.totalStudents, icon: Users, trend: `+${stats.recentAdmissions}`, color: "primary" },
-          { label: "Pending Requests", value: stats.pendingAdmissions, icon: MessageSquare, trend: "New", color: "secondary" },
-          { label: "Total Revenue", value: `৳${stats.totalRevenue.toLocaleString()}`, icon: CreditCard, trend: "Live", color: "accent" },
-          { label: "Active Batches", value: stats.attendanceRate, icon: Clock, trend: "Stable", color: "primary" },
-        ].map((stat, i) => (
-          <div key={i} className="card-premium p-6 group">
-            <div className="flex items-start justify-between mb-4">
-              <div className={cn(
-                "p-3 rounded-xl group-hover:scale-110 transition-transform duration-300 shadow-sm",
-                stat.color === 'primary' ? "bg-[#004d40]/10 text-[#004d40]" :
-                stat.color === 'secondary' ? "bg-[#ffc107]/10 text-[#ffc107]" :
-                "bg-[#00695c]/10 text-[#00695c]"
-              )}>
-                <stat.icon className="h-6 w-6" />
-              </div>
-              <div className={cn(
-                "flex items-center gap-1 text-xs font-bold",
-                stat.trend.startsWith('+') ? 'text-[#004d40]' : 'text-slate-400'
-              )}>
-                {stat.trend.startsWith('+') && <ArrowUpRight className="h-3 w-3" />}
-                {stat.trend}
-              </div>
-            </div>
-            <div className="space-y-1">
-              <h3 className="text-3xl font-display font-bold text-slate-900 tracking-tight">{stat.value}</h3>
-              <p className="text-sm text-slate-400 font-medium">{stat.label}</p>
-            </div>
-          </div>
-        ))}
+    <div className="space-y-6 pb-6">
+      {/* Forest Green Overview Banner */}
+      <div className="bg-gradient-to-r from-[#0e4a2b] via-[#14643a] to-[#1d7f4b] text-white rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
+        <div>
+          <p className="text-xs font-medium text-emerald-100/90">
+            Life English Care · Admin Overview
+          </p>
+          <h1 className="text-2xl font-display font-bold tracking-tight mt-1">
+            Institute Dashboard
+          </h1>
+          <p className="text-sm text-emerald-50/85 mt-1 tabular-nums">
+            {stats.totalStudents} registered students · {stats.pendingAdmissions} pending requests · {stats.activeBatches} active batches
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <Link
+            to="/admin/portfolio"
+            className="px-4 py-2.5 bg-white text-[#0e4a2b] text-sm font-semibold rounded-xl hover:bg-emerald-50 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
+          >
+            <Globe className="h-4 w-4" />
+            Portfolio Edit
+          </Link>
+          <Link
+            to="/admin/admission"
+            className="px-4 py-2.5 bg-white/15 text-white border border-white/25 text-sm font-medium rounded-xl hover:bg-white/25 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
+          >
+            <UserPlus className="h-4 w-4" />
+            New Admission
+          </Link>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Main Chart Area Placeholder */}
-        <div className="lg:col-span-2 space-y-8">
-          <div className="card-premium p-8">
-            <div className="flex items-center justify-between mb-8">
-              <div>
-                <h3 className="text-lg font-display font-bold text-gray-900">Student Growth</h3>
-                <p className="text-sm text-gray-400 font-medium">Monthly enrollment statistics</p>
-              </div>
-              <select className="px-4 py-2 bg-gray-50 border border-gray-100 rounded-xl text-sm font-semibold text-gray-600 outline-none focus:ring-2 focus:ring-[#004d40]/20">
-                <option>Last 6 Months</option>
-                <option>Last Year</option>
-              </select>
-            </div>
-            <div className="h-64 flex items-end justify-between gap-2">
-              {[0, 0, 0, 0, 0, 0].map((h, i) => (
-                <div key={i} className="flex-1 flex flex-col items-center gap-3 group">
-                  <div 
-                    className="w-full bg-[#004d40]/10 rounded-t-xl group-hover:bg-[#004d40]/30 transition-all duration-500 relative"
-                    style={{ height: `${h || 5}%` }}
-                  >
-                    <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-bold px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity">
-                      {h}%
-                    </div>
-                  </div>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    {['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'][i]}
-                  </span>
+      {/* KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {kpis.map((stat, idx) => {
+          const isFeatured = idx === 2;
+          return (
+            <Link
+              key={stat.label}
+              to={stat.href}
+              className={
+                isFeatured
+                  ? "bg-[#115532] text-white border border-[#0e4a2b] hover:bg-[#0e4a2b] rounded-2xl p-5 transition-colors flex flex-col justify-between gap-4"
+                  : "bg-white border border-[var(--border)] border-t-[3px] border-t-primary hover:border-primary/40 rounded-2xl p-5 transition-colors flex flex-col justify-between gap-4"
+              }
+            >
+              <div className="flex items-center justify-between">
+                <span className={isFeatured ? "text-xs font-medium text-emerald-100" : "text-xs font-medium text-[var(--text-muted)]"}>
+                  {stat.label}
+                </span>
+                <div
+                  className={
+                    isFeatured
+                      ? "w-8 h-8 rounded-lg bg-white/15 text-[#f5c451] flex items-center justify-center"
+                      : "w-8 h-8 rounded-lg bg-primary text-white flex items-center justify-center"
+                  }
+                >
+                  <stat.icon className="h-4 w-4" />
                 </div>
-              ))}
+              </div>
+              <div>
+                <h3
+                  className={
+                    isFeatured
+                      ? "text-2xl font-display font-bold text-white tabular-nums"
+                      : "text-2xl font-display font-bold text-[#0e4a2b] tabular-nums"
+                  }
+                >
+                  {isLoading ? "—" : stat.value}
+                </h3>
+                <p
+                  className={
+                    isFeatured
+                      ? "text-xs text-[#f5c451] font-medium mt-1 tabular-nums"
+                      : "text-xs text-[var(--text-muted)] mt-1 tabular-nums"
+                  }
+                >
+                  {stat.sub}
+                </p>
+              </div>
+            </Link>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Left: Course Breakdown Chart + Recent Students */}
+        <div className="lg:col-span-2 space-y-6">
+          <div className="bg-white border border-[var(--border)] rounded-2xl overflow-hidden">
+            <div className="px-6 py-4 bg-[#eef7f1] border-b border-[var(--border)] flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-display font-bold text-[#0e4a2b]">
+                  Students by Course
+                </h3>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  Live enrollment distribution from Supabase
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-white bg-primary px-2.5 py-1 rounded-lg tabular-nums">
+                {stats.totalStudents} total
+              </span>
+            </div>
+
+            <div className="p-6">
+              {courseBreakdown.length === 0 ? (
+                <div className="h-36 flex items-center justify-center text-sm text-[var(--text-muted)] border border-dashed border-[var(--border-strong)] rounded-xl bg-[var(--bg-main)]">
+                  {isLoading ? "Loading enrollment data..." : "No enrolled students yet."}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {courseBreakdown.map((item) => {
+                    const widthPct = Math.max(8, Math.round((item.count / maxCourseCount) * 100));
+                    return (
+                      <div key={item.label} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="font-semibold text-[var(--text-main)] truncate">
+                            {item.label}
+                          </span>
+                          <span className="text-xs font-semibold text-primary tabular-nums">
+                            {item.count} {item.count === 1 ? "student" : "students"}
+                          </span>
+                        </div>
+                        <div className="w-full h-3 bg-[#dff0e5] rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-[#0e4a2b] to-[#1e8c52] rounded-full transition-all duration-300"
+                            style={{ width: `${widthPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="card-premium p-6 flex items-center gap-6">
-                <div className="w-16 h-16 rounded-full border-4 border-[#004d40]/10 border-t-[#004d40] flex items-center justify-center">
-                  <span className="text-sm font-bold text-gray-900">0%</span>
-                </div>
-                <div>
-                  <h4 className="font-display font-bold text-gray-900">Daily Target</h4>
-                  <p className="text-xs text-gray-400 font-medium">0/0 classes completed</p>
-                </div>
-              </div>
-              <div className="card-premium p-6 flex items-center gap-6">
-                <div className="w-16 h-16 rounded-full border-4 border-[#ffc107]/10 border-t-[#ffc107] flex items-center justify-center">
-                  <span className="text-sm font-bold text-gray-900">0%</span>
-                </div>
-                <div>
-                  <h4 className="font-display font-bold text-gray-900">Student Satisfaction</h4>
-                  <p className="text-xs text-gray-400 font-medium">No recent feedback</p>
-                </div>
-              </div>
+          {/* Registered Students Table */}
+          <div className="bg-white border border-[var(--border)] rounded-2xl overflow-hidden">
+            <div className="px-6 py-4 bg-[#eef7f1] border-b border-[var(--border)] flex items-center justify-between">
+              <h3 className="text-base font-display font-bold text-[#0e4a2b]">
+                Registered Students
+              </h3>
+              <Link
+                to="/admin/students"
+                className="text-xs font-semibold text-primary hover:underline flex items-center gap-1"
+              >
+                View all <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
             </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#0e4a2b] text-white">
+                    <th className="px-6 py-3 text-xs font-semibold">Student</th>
+                    <th className="px-6 py-3 text-xs font-semibold">Course · Batch</th>
+                    <th className="px-6 py-3 text-xs font-semibold text-right">Paid</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {recentStudents.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="px-6 py-10 text-center text-sm text-[var(--text-muted)]">
+                        {isLoading ? "Loading students..." : "No students enrolled yet."}
+                      </td>
+                    </tr>
+                  ) : (
+                    recentStudents.map((s) => (
+                      <tr key={s.student_id} className="hover:bg-[#eef7f1] transition-colors">
+                        <td className="px-6 py-3.5">
+                          <p className="text-sm font-semibold text-[var(--text-main)]">{s.name}</p>
+                          <p className="text-xs text-[var(--text-light)] tabular-nums">{s.student_id}</p>
+                        </td>
+                        <td className="px-6 py-3.5 text-sm text-[var(--text-muted)]">
+                          {s.course || "—"} {s.batch ? `· ${s.batch}` : ""}
+                        </td>
+                        <td className="px-6 py-3.5 text-sm font-bold text-primary text-right tabular-nums">
+                          ৳{(Number(s.paid_amount) || 0).toLocaleString()}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
 
-        {/* Sidebar Actions */}
-        <div className="space-y-8">
-          <div className="card-premium p-8">
-            <h3 className="text-lg font-display font-bold text-gray-900 mb-6">Quick Actions</h3>
-            <div className="grid grid-cols-1 gap-3">
-              {[
-                { name: "Take Attendance", icon: CalendarCheck, color: "primary" },
-                { name: "Collect Fees", icon: CreditCard, color: "secondary" },
-                { name: "Assign Homework", icon: BookOpen, color: "accent" },
-                { name: "Create Exam", icon: FileQuestion, color: "primary" },
-              ].map((action, i) => (
-                <button key={i} className={cn(
-                  "flex items-center gap-4 p-4 rounded-2xl transition-all duration-200 group",
-                  action.color === 'primary' ? "bg-[#004d40]/5 text-[#004d40] hover:bg-[#004d40]/10" :
-                  action.color === 'secondary' ? "bg-[#ffc107]/5 text-[#ffc107] hover:bg-[#ffc107]/10" :
-                  "bg-[#00695c]/5 text-[#00695c] hover:bg-[#00695c]/10"
-                )}>
-                  <div className={`p-2 rounded-lg bg-white shadow-sm group-hover:scale-110 transition-transform`}>
-                    <action.icon className="h-5 w-5" />
+        {/* Right: Quick Actions + Map */}
+        <div className="space-y-6">
+          <div className="bg-white border border-[var(--border)] rounded-2xl overflow-hidden">
+            <div className="px-6 py-4 bg-[#0e4a2b] text-white">
+              <h3 className="text-base font-display font-bold">Quick Actions</h3>
+              <p className="text-xs text-emerald-100/80 mt-0.5">Common admin shortcuts</p>
+            </div>
+            <div className="p-4 space-y-2">
+              {quickActions.map((action) => (
+                <Link
+                  key={action.name}
+                  to={action.href}
+                  className="group flex items-center gap-3.5 p-3 rounded-xl bg-[#f3faf5] border border-[var(--border)] hover:bg-primary hover:border-primary hover:text-white transition-colors"
+                >
+                  <div className="w-9 h-9 rounded-lg bg-primary text-white group-hover:bg-white group-hover:text-primary flex items-center justify-center shrink-0 transition-colors">
+                    <action.icon className="h-4 w-4" />
                   </div>
-                  <span className="font-bold text-sm">{action.name}</span>
-                  <ArrowUpRight className="ml-auto h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity" />
-                </button>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold truncate">
+                      {action.name}
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)] group-hover:text-emerald-100 truncate">
+                      {action.sub}
+                    </p>
+                  </div>
+                  <ArrowUpRight className="h-4 w-4 text-primary group-hover:text-white shrink-0" />
+                </Link>
               ))}
             </div>
           </div>
 
-          <div className="card-premium p-8 overflow-hidden relative">
-            <div className="relative z-10">
-              <h3 className="text-lg font-display font-bold text-gray-900 mb-2">Center Location</h3>
-              <p className="text-xs text-gray-400 font-medium mb-6">Chatarpaiya Bazar, Feni</p>
-              <div className="aspect-square w-full rounded-2xl overflow-hidden grayscale hover:grayscale-0 transition-all duration-700 border border-gray-100">
-                <iframe 
-                  width="100%" 
-                  height="100%" 
-                  frameBorder="0" 
+          <div className="bg-white border border-[var(--border)] rounded-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-[#eef7f1] border-b border-[var(--border)]">
+              <h3 className="text-sm font-display font-bold text-[#0e4a2b]">
+                Campus Location
+              </h3>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                Chatarpaiya Bazar, Senbag, Noakhali
+              </p>
+            </div>
+            <div className="p-4">
+              <div className="aspect-[16/10] w-full rounded-xl overflow-hidden border border-[var(--border)]">
+                <iframe
+                  title="Campus Location"
+                  width="100%"
+                  height="100%"
+                  frameBorder="0"
                   style={{ border: 0 }}
-                  src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3688.825638166548!2d91.1474771!3d23.0383828!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x37549f23f6d9b553%3A0xb28b2edc93a5eadb!2sChatarpaiya%20Bazar!5e0!3m2!1sen!2sbd!4v1710780000000!5m2!1sen!2sbd" 
+                  src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3688.825638166548!2d91.1474771!3d23.0383828!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x37549f23f6d9b553%3A0xb28b2edc93a5eadb!2sChatarpaiya%20Bazar!5e0!3m2!1sen!2sbd!4v1710780000000!5m2!1sen!2sbd"
                   allowFullScreen
-                ></iframe>
+                />
               </div>
             </div>
-            <div className="absolute -bottom-10 -right-10 w-40 h-40 bg-primary/5 rounded-full blur-3xl" />
           </div>
         </div>
       </div>
