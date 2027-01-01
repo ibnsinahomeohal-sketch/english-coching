@@ -1,6 +1,7 @@
 import React, { useState, useEffect, FormEvent } from "react";
 import { Save, UserPlus, Send, ArrowRight, User, Phone, Mail, BookOpen, Hash, Calendar, Shield, MapPin, Briefcase, GraduationCap, Users, Droplet, Milestone, Clock, ClipboardList, Star, DollarSign, X, Loader2, Trash2, Camera, Upload } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
+import { uploadImageToSupabase } from "../lib/storage";
 import { toast } from "sonner";
 
 export default function Admission() {
@@ -46,21 +47,25 @@ export default function Admission() {
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        toast.error("File size must be less than 2MB");
-        return;
-      }
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("File size must be less than 5MB");
+      return;
+    }
 
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64 = reader.result as string;
-        setPhotoPreview(base64);
-        setFormData(prev => ({ ...prev, photo_url: base64 }));
-      };
-      reader.readAsDataURL(file);
+    try {
+      setIsUploading(true);
+      const publicUrl = await uploadImageToSupabase(file, "admissions");
+      setPhotoPreview(publicUrl);
+      setFormData(prev => ({ ...prev, photo_url: publicUrl }));
+      toast.success("Photo uploaded to Supabase Storage!");
+    } catch (err: any) {
+      console.error("Error uploading photo:", err);
+      toast.error("Failed to upload photo: " + (err?.message || "Unknown error"));
+    } finally {
+      setIsUploading(false);
     }
   };
 

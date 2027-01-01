@@ -1,13 +1,15 @@
 import React, { useState, useEffect, FormEvent } from "react";
-import { Save, Upload, Phone, Mail, User } from "lucide-react";
+import { Save, Upload, Phone, Mail, User, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import ResetDemoDataButton from "../components/ResetDemoDataButton";
-import { supabase } from "../lib/supabaseClient";
+import { supabase, isPlaceholder } from "../lib/supabaseClient";
+import { uploadImageToSupabase } from "../lib/storage";
 
 export default function Settings() {
   const [settings, setSettings] = useState({
     logo: "",
-    profilePhoto: "",
-    teacherPhoto: "",
+      profilePhoto: "",
+      teacherPhoto: "",
     phone: "",
     email: "",
     instituteName: "LIFE ENGLISH CARE",
@@ -36,6 +38,8 @@ export default function Settings() {
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
+    if (isPlaceholder) return;
+
     const fetchSettings = async () => {
       try {
         const { data, error } = await supabase
@@ -56,8 +60,17 @@ export default function Settings() {
             ...fetched,
             portfolioContent: {
               ...prev.portfolioContent,
-              ...fetched.portfolioContent,
-              aboutImages: fetched.portfolioContent?.aboutImages || prev.portfolioContent.aboutImages || []
+              ...(fetched.portfolioContent || {}),
+              stats: {
+                ...prev.portfolioContent.stats,
+                ...(fetched.portfolioContent?.stats || {})
+              },
+              features: Array.isArray(fetched.portfolioContent?.features)
+                ? fetched.portfolioContent.features
+                : prev.portfolioContent.features,
+              aboutImages: Array.isArray(fetched.portfolioContent?.aboutImages)
+                ? fetched.portfolioContent.aboutImages
+                : prev.portfolioContent.aboutImages || []
             }
           }));
         }
@@ -70,6 +83,10 @@ export default function Settings() {
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
+    if (isPlaceholder) {
+      toast.error("Supabase is not configured. Please check VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.");
+      return;
+    }
     setIsSaving(true);
     
     try {
@@ -77,17 +94,17 @@ export default function Settings() {
         .from('app_settings')
         .upsert({ id: 1, settings_data: settings }, { onConflict: 'id' });
 
-      setIsSaving(false);
       if (error) {
         console.error("Error saving settings:", error);
-        alert("Failed to save settings.");
+        toast.error("Failed to save settings: " + error.message);
       } else {
-        alert("Settings saved successfully!");
+        toast.success("Settings saved to Supabase!");
       }
     } catch (err: any) {
-      setIsSaving(false);
       console.error("Exception during save settings:", err);
-      alert("Failed to save settings: " + (err.message || err));
+      toast.error("Failed to save settings: " + (err.message || err));
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -96,23 +113,12 @@ export default function Settings() {
   const uploadToStorage = async (file: File): Promise<string | null> => {
     try {
       setIsUploadingImage(true);
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${Math.random().toString(36).substring(2, 15)}_${Date.now()}.${fileExt}`;
-      const filePath = `settings/${fileName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('assets')
-        .upload(filePath, file);
-
-      if (uploadError) {
-        throw uploadError;
-      }
-
-      const { data } = supabase.storage.from('assets').getPublicUrl(filePath);
-      return data.publicUrl;
+      const publicUrl = await uploadImageToSupabase(file, 'settings');
+      toast.success("Photo uploaded to Supabase Storage!");
+      return publicUrl;
     } catch (err: any) {
       console.error("Error uploading image:", err);
-      alert("Failed to upload image: " + err.message);
+      toast.error("Failed to upload image: " + (err?.message || "Unknown error"));
       return null;
     } finally {
       setIsUploadingImage(false);
@@ -164,11 +170,15 @@ export default function Settings() {
           <ResetDemoDataButton />
           <button
             onClick={handleSave}
-            disabled={isSaving}
+            disabled={isSaving || isUploadingImage}
             className="flex items-center gap-2 bg-indigo-600 text-white px-6 py-2.5 rounded-lg font-medium hover:bg-indigo-700 transition-colors disabled:opacity-70"
           >
-            <Save className="h-4 w-4" />
-            {isSaving ? "Saving..." : "Save Settings"}
+            {isSaving || isUploadingImage ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Save className="h-4 w-4" />
+            )}
+            {isUploadingImage ? "Uploading photo..." : isSaving ? "Saving..." : "Save Settings"}
           </button>
         </div>
       </div>
@@ -494,7 +504,7 @@ export default function Settings() {
           </div>
           <div className="flex justify-end mt-4">
             <button 
-              onClick={(e) => { e.preventDefault(); alert("Password updated successfully!"); }}
+              onClick={(e) => { e.preventDefault(); toast.info("Password change is managed through Supabase Auth."); }}
               className="bg-gray-900 text-white px-6 py-2 rounded-lg font-medium hover:bg-gray-800 transition-colors"
             >
               Update Password

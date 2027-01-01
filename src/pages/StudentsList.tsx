@@ -3,6 +3,7 @@ import { Search, Phone, BookOpen, UserCircle, MoreVertical, Edit, Trash2, X, Loa
 import { PageHero } from "../components/PageHero";
 import { SectionBanner } from "../components/SectionBanner";
 import { supabase } from "../lib/supabaseClient";
+import { uploadImageToSupabase } from "../lib/storage";
 import { toast } from "sonner";
 
 const COURSES = ["All Courses", "Spoken English", "Writing", "Kids English", "SSC/HSC English"];
@@ -162,18 +163,20 @@ export default function StudentsList() {
     window.open(waLink, '_blank');
   };
 
-  const handlePhotoUpload = (e: ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 1024 * 1024) { // 1MB limit for base64
-        toast.error("Photo is too large. Please select a photo under 1MB.");
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setEditingStudent({ ...editingStudent, photo_url: reader.result as string });
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Photo is too large. Please select a photo under 5MB.");
+      return;
+    }
+    try {
+      const publicUrl = await uploadImageToSupabase(file, "students");
+      setEditingStudent((prev: any) => ({ ...prev, photo_url: publicUrl }));
+      toast.success("Photo uploaded to Supabase Storage!");
+    } catch (err: any) {
+      console.error("Error uploading student photo:", err);
+      toast.error("Failed to upload photo: " + (err?.message || "Unknown error"));
     }
   };
 

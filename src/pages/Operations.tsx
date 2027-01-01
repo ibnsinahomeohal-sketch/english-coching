@@ -3,6 +3,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { QrCode, Download, UserCheck, CheckCircle, Upload, Edit2, Save, X, Move, Search, Loader2, MessageSquare, Settings, Star } from "lucide-react";
 import html2canvas from "html2canvas";
 import { supabase } from "../lib/supabaseClient";
+import { uploadImageToSupabase } from "../lib/storage";
 import { toast } from "sonner";
 import { PageHero } from "../components/PageHero";
 
@@ -39,27 +40,31 @@ export default function Operations() {
   
   const idCardRef = useRef<HTMLDivElement>(null);
 
-  // Load saved template and layout on mount
+  // Load saved template and layout from Supabase on mount
   useEffect(() => {
     fetchStudents();
-    try {
-      const savedTemplate = localStorage.getItem("idCardTemplate");
-      if (savedTemplate) setTemplateBg(savedTemplate);
-      
-      const savedLayout = localStorage.getItem("idCardLayout");
-      if (savedLayout) {
-        const parsed = JSON.parse(savedLayout);
-        // Merge with default to ensure no missing keys
-        setLayout({
-          name: { ...defaultLayout.name, ...parsed.name },
-          qr: { ...defaultLayout.qr, ...parsed.qr },
-          photo: { ...defaultLayout.photo, ...parsed.photo },
-          details: { ...defaultLayout.details, ...parsed.details }
-        });
+    const fetchIdCardSettings = async () => {
+      try {
+        const { data } = await supabase
+          .from('app_settings')
+          .select('settings_data')
+          .eq('id', 1)
+          .single();
+        const saved = data?.settings_data;
+        if (saved?.idCardTemplate) setTemplateBg(saved.idCardTemplate);
+        if (saved?.idCardLayout) {
+          setLayout({
+            name: { ...defaultLayout.name, ...saved.idCardLayout.name },
+            qr: { ...defaultLayout.qr, ...saved.idCardLayout.qr },
+            photo: { ...defaultLayout.photo, ...saved.idCardLayout.photo },
+            details: { ...defaultLayout.details, ...saved.idCardLayout.details }
+          });
+        }
+      } catch (e) {
+        console.warn("Could not load ID card settings from Supabase:", e);
       }
-    } catch (e) {
-      console.error("Could not load data from local storage");
-    }
+    };
+    fetchIdCardSettings();
   }, []);
 
   const fetchStudents = async () => {
@@ -104,10 +109,18 @@ export default function Operations() {
     s.id.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  // Save layout when it changes
-  useEffect(() => {
-    localStorage.setItem("idCardLayout", JSON.stringify(layout));
-  }, [layout]);
+  const persistIdCardSettings = async (patch: Record<string, any>) => {
+    const { data } = await supabase
+      .from('app_settings')
+      .select('settings_data')
+      .eq('id', 1)
+      .single();
+    const current = data?.settings_data || {};
+    const { error } = await supabase
+      .from('app_settings')
+      .upsert({ id: 1, settings_data: { ...current, ...patch } }, { onConflict: 'id' });
+    if (error) throw error;
+  };
 
   // Drag and Drop Logic
   useEffect(() => {
@@ -170,32 +183,31 @@ export default function Operations() {
     };
   };
 
-  const handleTemplateUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleTemplateUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const base64String = event.target?.result as string;
-        setTemplateBg(base64String);
-        try {
-          localStorage.setItem("idCardTemplate", base64String);
-          toast.success("ID Card template saved successfully!");
-        } catch (e) {
-          console.error("Could not save template to local storage (file might be too large)");
-          toast.error("Template applied, but file is too large to save permanently. Please use a compressed image (under 2MB).");
-        }
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Template image must be under 5MB.");
+      return;
+    }
+    try {
+      const publicUrl = await uploadImageToSupabase(file, "id-cards");
+      setTemplateBg(publicUrl);
+      await persistIdCardSettings({ idCardTemplate: publicUrl });
+      toast.success("ID Card template saved to Supabase!");
+    } catch (err: any) {
+      console.error("Could not upload template:", err);
+      toast.error("Failed to upload template: " + (err?.message || "Unknown error"));
     }
   };
 
-  const removeTemplate = () => {
+  const removeTemplate = async () => {
     setTemplateBg(null);
     try {
-      localStorage.removeItem("idCardTemplate");
-      toast.success("Template removed successfully");
-    } catch (e) {
-      toast.error("Failed to remove template");
+      await persistIdCardSettings({ idCardTemplate: null });
+      toast.success("Template removed from Supabase");
+    } catch (err: any) {
+      toast.error("Failed to remove template: " + (err?.message || "Unknown error"));
     }
   };
 
@@ -434,7 +446,15 @@ export default function Operations() {
                   </button>
                   {isLayoutMode && (
                     <button 
-                      onClick={() => { setIsLayoutMode(false); localStorage.setItem("idCardLayout", JSON.stringify(layout)); toast.success("ID Card layout position saved!"); }}
+                      onClick={async () => {
+                        setIsLayoutMode(false);
+                        try {
+                          await persistIdCardSettings({ idCardLayout: layout });
+                          toast.success("ID Card layout saved to Supabase!");
+                        } catch (err: any) {
+                          toast.error("Failed to save layout: " + (err?.message || "Unknown error"));
+                        }
+                      }}
                       className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors"
                       title="Save Position"
                     >
@@ -508,12 +528,15 @@ export default function Operations() {
                       <input 
                         type="file" 
                         accept="image/*"
-                        onChange={(e) => {
+                        onChange={async (e) => {
                           const file = e.target.files?.[0];
-                          if (file) {
-                            const reader = new FileReader();
-                            reader.onload = (event) => setEditData({...editData, photo: event.target?.result as string});
-                            reader.readAsDataURL(file);
+                          if (!file) return;
+                          try {
+                            const publicUrl = await uploadImageToSupabase(file, "students");
+                            setEditData((prev: any) => ({ ...prev, photo: publicUrl }));
+                            toast.success("Photo uploaded to Supabase Storage!");
+                          } catch (err: any) {
+                            toast.error("Failed to upload photo: " + (err?.message || "Unknown error"));
                           }
                         }}
                         className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:ring-1 focus:ring-indigo-500 outline-none bg-white" 

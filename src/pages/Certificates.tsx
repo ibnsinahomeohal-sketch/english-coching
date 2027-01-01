@@ -4,6 +4,7 @@ import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import { toast } from "sonner";
 import { QRCodeSVG } from "qrcode.react";
+import { supabase, isPlaceholder } from "../lib/supabaseClient";
 
 export default function Certificates() {
   const [studentName, setStudentName] = useState("");
@@ -24,13 +25,25 @@ export default function Certificates() {
   const certificateRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const savedSettings = localStorage.getItem("appSettings");
-    if (savedSettings) {
-      const parsed = JSON.parse(savedSettings);
-      if (parsed.logo) setLogo(parsed.logo);
-      if (parsed.instituteName) setInstituteName(parsed.instituteName);
-      if (parsed.address) setAddress(parsed.address);
-    }
+    const fetchSettings = async () => {
+      if (isPlaceholder) return;
+      try {
+        const { data } = await supabase
+          .from('app_settings')
+          .select('settings_data')
+          .eq('id', 1)
+          .single();
+        const parsed = data?.settings_data;
+        if (parsed) {
+          if (parsed.logo) setLogo(parsed.logo);
+          if (parsed.instituteName) setInstituteName(parsed.instituteName);
+          if (parsed.address) setAddress(parsed.address);
+        }
+      } catch {
+        // Keep defaults if settings cannot be fetched
+      }
+    };
+    fetchSettings();
   }, []);
 
   const handleDownloadPDF = async () => {

@@ -67,11 +67,6 @@ export default function Teachers() {
 
       if (data) {
         setTeachers([data[0], ...teachers]);
-        
-        // Also update localStorage for portfolio backward compatibility if needed, 
-        // but portfolio should be updated to use Supabase too.
-        const updatedLocal = [data[0], ...teachers];
-        localStorage.setItem("teachersList", JSON.stringify(updatedLocal));
 
         // Send WhatsApp Message with Credentials
         const message = `Hello ${newTeacher.name} Sir/Madam,\n\nYou have been added as a Teacher at our Coaching Center.\n\n🌐 *App Link:* ${appUrl}\n👤 *Username:* ${newTeacher.phone}\n🔑 *Password:* ${generatedPassword}\n\nPlease log in and change your password from the Settings menu.`;
@@ -105,7 +100,6 @@ export default function Teachers() {
       
       const updated = teachers.filter(t => t.id !== id);
       setTeachers(updated);
-      localStorage.setItem("teachersList", JSON.stringify(updated));
       toast.success("Teacher removed successfully");
     } catch (error: any) {
       console.error("Error deleting teacher:", error);

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, FormEvent, ChangeEvent } from "react";
 import { Send, Paperclip, Image as ImageIcon, FileText, MoreVertical, Search, User } from "lucide-react";
+import { supabase, isPlaceholder } from "../lib/supabaseClient";
 
 // Mock Data for Students
 const students: any[] = [];
@@ -23,11 +24,22 @@ export default function Chat() {
   }, [messages]);
 
   useEffect(() => {
-    const saved = localStorage.getItem("appSettings");
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (parsed.logo) setBgLogo(parsed.logo);
-    }
+    const fetchLogo = async () => {
+      if (isPlaceholder) return;
+      try {
+        const { data } = await supabase
+          .from('app_settings')
+          .select('settings_data')
+          .eq('id', 1)
+          .single();
+        if (data?.settings_data?.logo) {
+          setBgLogo(data.settings_data.logo);
+        }
+      } catch {
+        // Ignore if settings cannot be loaded
+      }
+    };
+    fetchLogo();
   }, []);
 
   const handleSendMessage = (e: FormEvent) => {

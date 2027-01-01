@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import { uploadImageToSupabase } from '../lib/storage';
 import { 
   Users, 
   UserPlus,
@@ -118,46 +119,31 @@ ON CONFLICT (id) DO NOTHING;`;
 
   useEffect(() => {
     fetchLeads();
-    // Load saved campaign
-    const savedMsg = localStorage.getItem('marketing_msg');
-    const savedPhoto = localStorage.getItem('marketing_photo');
-    if (savedMsg) setMarketingMessage(savedMsg);
-    if (savedPhoto) setCampaignPhoto(savedPhoto);
   }, []);
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        toast.error("Photo is too large. Please select a photo under 2MB.");
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64 = reader.result as string;
-        setCampaignPhoto(base64);
-        try {
-          localStorage.setItem('marketing_photo', base64);
-        } catch (err) {
-          console.warn("localStorage quota exceeded, campaign photo in-memory only:", err);
-        }
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Photo is too large. Please select a photo under 5MB.");
+      return;
+    }
+    try {
+      const publicUrl = await uploadImageToSupabase(file, 'marketing');
+      setCampaignPhoto(publicUrl);
+      toast.success("Campaign photo uploaded to Supabase Storage!");
+    } catch (err: any) {
+      console.error("Failed to upload campaign photo:", err);
+      toast.error("Failed to upload photo: " + (err?.message || "Unknown error"));
     }
   };
 
   const removePhoto = () => {
     setCampaignPhoto(null);
-    localStorage.removeItem('marketing_photo');
   };
 
   const saveMessage = (msg: string) => {
     setMarketingMessage(msg);
-    try {
-      localStorage.setItem('marketing_msg', msg);
-    } catch (err) {
-      console.warn("localStorage quota exceeded, campaign message in-memory:", err);
-    }
   };
 
   const fetchLeads = async () => {

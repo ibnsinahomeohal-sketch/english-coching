@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { supabase } from "../lib/supabaseClient";
+import { supabase, isPlaceholder } from "../lib/supabaseClient";
 import { toast } from "sonner";
 import { Lock, Mail, User, GraduationCap, ArrowRight, Eye, EyeOff, ArrowLeft } from "lucide-react";
 
@@ -12,20 +12,27 @@ export default function Login() {
   const [role, setRole] = useState<"admin" | "teacher" | "student" | "parent">("admin");
   const navigate = useNavigate();
 
-  const [instituteName] = useState(() => {
-    try {
-      const cached = localStorage.getItem("portal_settings_cache");
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (parsed && parsed.instituteName && parsed.instituteName !== "BASIC ENGLISH THERAPY") {
-          return parsed.instituteName;
-        }
-      }
-    } catch (e) {}
-    return "Life English Care";
-  });
+  const [instituteName, setInstituteName] = useState("Life English Care");
 
   useEffect(() => {
+    const fetchInstituteName = async () => {
+      if (isPlaceholder) return;
+      try {
+        const { data } = await supabase
+          .from('app_settings')
+          .select('settings_data')
+          .eq('id', 1)
+          .single();
+        const name = data?.settings_data?.instituteName;
+        if (name && name !== "BASIC ENGLISH THERAPY") {
+          setInstituteName(name);
+        }
+      } catch {
+        // Keep default institute name when settings cannot be loaded
+      }
+    };
+    fetchInstituteName();
+
     const checkUser = async () => {
       try {
         const resp = await supabase.auth.getSession();

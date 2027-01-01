@@ -28,40 +28,39 @@ import {
 } from "lucide-react";
 import Lightbox from "yet-another-react-lightbox";
 import "yet-another-react-lightbox/styles.css";
-import { supabase } from "../lib/supabaseClient";
+import { supabase, isPlaceholder } from "../lib/supabaseClient";
+import { uploadImageToSupabase } from "../lib/storage";
 import { toast } from "sonner";
 
 export default function Portfolio() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [settings, setSettings] = useState(() => {
-    return {
-      instituteName: "LIFE ENGLISH CARE",
-      logo: "",
-      teacherPhoto: "",
-      phone: "01707-581180",
-      email: "basicenglishtherapy@gmail.com",
-      address: "ছাতারপাইয়া পশ্চিম বাজার, নুর জাহান কমপ্লেক্স, ওয়ান ব্যাংকের নিচ তলা, সেনবাগ, নোয়াখালী",
-      portfolioContent: {
-        heroTitle: "Unlock Your Potential with English Mastery",
-        heroSubtitle: "Join the most trusted English coaching center in the region. We provide quality education with modern techniques.",
-        heroImage: "https://images.unsplash.com/photo-1523240715639-9a6710541190?auto=format&fit=crop&q=80&w=1920",
-        heroBackgroundSize: "cover",
-        aboutTitle: "Why Choose Us?",
-        aboutText: "We believe in practical learning. Our courses are designed to help you speak English fluently and confidently in real-world situations.",
-        aboutImages: [] as string[],
-        stats: {
-          students: "1000+",
-          teachers: "20+",
-          courses: "10+",
-          successRate: "98%"
-        },
-        features: [
-          { title: "Expert Teachers", desc: "Learn from highly qualified and experienced instructors." },
-          { title: "Modern Facilities", desc: "Smart classrooms with audio-visual learning aids." },
-          { title: "Flexible Batches", desc: "Morning, afternoon, and evening batches available." }
-        ]
-      }
-    };
+  const [settings, setSettings] = useState({
+    instituteName: "LIFE ENGLISH CARE",
+    logo: "",
+    teacherPhoto: "",
+    phone: "01707-581180",
+    email: "basicenglishtherapy@gmail.com",
+    address: "ছাতারপাইয়া পশ্চিম বাজার, নুর জাহান কমপ্লেক্স, ওয়ান ব্যাংকের নিচ তলা, সেনবাগ, নোয়াখালী",
+    portfolioContent: {
+      heroTitle: "Unlock Your Potential with English Mastery",
+      heroSubtitle: "Join the most trusted English coaching center in the region. We provide quality education with modern techniques.",
+      heroImage: "https://images.unsplash.com/photo-1523240715639-9a6710541190?auto=format&fit=crop&q=80&w=1920",
+      heroBackgroundSize: "cover",
+      aboutTitle: "Why Choose Us?",
+      aboutText: "We believe in practical learning. Our courses are designed to help you speak English fluently and confidently in real-world situations.",
+      aboutImages: [] as string[],
+      stats: {
+        students: "1000+",
+        teachers: "20+",
+        courses: "10+",
+        successRate: "98%"
+      },
+      features: [
+        { title: "Expert Teachers", desc: "Learn from highly qualified and experienced instructors." },
+        { title: "Modern Facilities", desc: "Smart classrooms with audio-visual learning aids." },
+        { title: "Flexible Batches", desc: "Morning, afternoon, and evening batches available." }
+      ]
+    }
   });
 
   const [isInitialLoading, setIsInitialLoading] = useState(false);
@@ -120,21 +119,22 @@ export default function Portfolio() {
   });
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        toast.error("File size must be less than 2MB");
-        return;
-      }
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("File size must be less than 5MB");
+      return;
+    }
 
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64 = reader.result as string;
-        setPhotoPreview(base64);
-        setAdmissionForm(prev => ({ ...prev, photo_url: base64 }));
-      };
-      reader.readAsDataURL(file);
+    try {
+      const publicUrl = await uploadImageToSupabase(file, "admissions");
+      setPhotoPreview(publicUrl);
+      setAdmissionForm(prev => ({ ...prev, photo_url: publicUrl }));
+      toast.success("Photo uploaded successfully!");
+    } catch (err: any) {
+      console.error("Error uploading admission photo:", err);
+      toast.error("Failed to upload photo: " + (err?.message || "Unknown error"));
     }
   };
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -159,6 +159,11 @@ export default function Portfolio() {
   }, [settings?.instituteName]);
 
   useEffect(() => {
+    if (isPlaceholder) {
+      setIsInitialLoading(false);
+      return;
+    }
+
     const fetchSettings = async () => {
       try {
         const { data, error } = await supabase
@@ -207,9 +212,17 @@ export default function Portfolio() {
           }
         }
       } catch (error: any) {
-        console.error("Error fetching settings:", error);
-        if (error?.message === 'Failed to fetch') {
-          toast.error("Database connection lost. Please check your internet or Supabase configuration.");
+        const isNetworkError =
+          error?.code === 'NETWORK_ERROR' ||
+          error?.message === 'Failed to fetch' ||
+          error?.message?.includes('Unable to reach Supabase');
+        if (isNetworkError) {
+          console.warn("Unable to reach Supabase for settings:", error?.message || error);
+          toast.error("Database connection lost. Please check your internet or Supabase configuration.", {
+            id: "supabase-network-error"
+          });
+        } else {
+          console.error("Error fetching settings:", error);
         }
       } finally {
         setIsInitialLoading(false);
@@ -230,7 +243,15 @@ export default function Portfolio() {
         if (teachersResult.error) throw teachersResult.error;
         if (teachersResult.data) setTeachers(teachersResult.data);
       } catch (error: any) {
-        console.error("Error fetching initial data in parallel:", error);
+        const isNetworkError =
+          error?.code === 'NETWORK_ERROR' ||
+          error?.message === 'Failed to fetch' ||
+          error?.message?.includes('Unable to reach Supabase');
+        if (isNetworkError) {
+          console.warn("Unable to reach Supabase for initial data:", error?.message || error);
+        } else {
+          console.error("Error fetching initial data in parallel:", error);
+        }
       }
     };
     

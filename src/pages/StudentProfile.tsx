@@ -4,6 +4,7 @@ import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 import { QRCodeSVG } from "qrcode.react";
 import { supabase } from "../lib/supabaseClient";
+import { uploadImageToSupabase } from "../lib/storage";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -86,33 +87,51 @@ export default function StudentProfile() {
     fetchStudentData();
   }, []);
 
-  // Load saved template and layout on mount
+  // Load saved template and layout from Supabase on mount
   useEffect(() => {
-    try {
-      const savedTemplate = localStorage.getItem("idCardTemplate");
-      if (savedTemplate) setTemplateBg(savedTemplate);
-      
-      const savedLayout = localStorage.getItem("idCardLayout");
-      if (savedLayout) {
-        const parsed = JSON.parse(savedLayout);
-        setLayout({
-          name: { ...defaultLayout.name, ...parsed.name },
-          qr: { ...defaultLayout.qr, ...parsed.qr }
-        });
+    const fetchIdCardSettings = async () => {
+      try {
+        const { data } = await supabase
+          .from('app_settings')
+          .select('settings_data')
+          .eq('id', 1)
+          .single();
+        const saved = data?.settings_data;
+        if (saved?.idCardTemplate) setTemplateBg(saved.idCardTemplate);
+        if (saved?.idCardLayout) {
+          setLayout({
+            name: { ...defaultLayout.name, ...saved.idCardLayout.name },
+            qr: { ...defaultLayout.qr, ...saved.idCardLayout.qr }
+          });
+        }
+      } catch (e) {
+        console.warn("Could not load ID card settings from Supabase:", e);
       }
-    } catch (e) {
-      console.error("Could not load data from local storage");
-    }
+    };
+    fetchIdCardSettings();
   }, []);
 
-  const handlePhotoUpload = (e: ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setPhoto(event.target?.result as string);
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Photo is too large. Please select a photo under 5MB.");
+      return;
+    }
+    try {
+      const publicUrl = await uploadImageToSupabase(file, "students");
+      setPhoto(publicUrl);
+      if (studentData?.id) {
+        const { error } = await supabase
+          .from('students')
+          .update({ photo_url: publicUrl })
+          .eq('student_id', studentData.id);
+        if (error) throw error;
+      }
+      toast.success("Profile photo uploaded to Supabase!");
+    } catch (err: any) {
+      console.error("Error uploading profile photo:", err);
+      toast.error("Failed to upload photo: " + (err?.message || "Unknown error"));
     }
   };
 
